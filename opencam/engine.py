@@ -21,8 +21,12 @@ COLORS = {"person": (30, 94, 255), "car": (255, 180, 0), "truck": (255, 180, 0),
 
 
 class CameraWorker:
-    def __init__(self, cam: Camera, cfg: Config, backend: str, telegram: Telegram):
+    def __init__(self, cam: Camera, cfg: Config, backend: str, telegram: Telegram,
+                 events=None):
         self.cam = cam
+        self.events = events
+        self._seen_ids: set = set()
+        self._last_event: dict[str, float] = {}
         self.stream = Stream(cam.id, cam.sub_url)
         self.detector = Detector(cfg.detection, cfg.root / "models", backend)
         self.zones = [ZoneCounter(z) for z in cam.zones]
@@ -69,6 +73,8 @@ class CameraWorker:
             last_ts = ts
             try:
                 dets = self.detector.detect(frame)
+                if self.cam.classes:
+                    dets = [d for d in dets if d["cls"] in self.cam.classes]
             except Exception:  # noqa: BLE001
                 log.exception("[%s] detection error", self.cam.id)
                 dets = []
@@ -84,7 +90,32 @@ class CameraWorker:
             img = self._annotate(frame.copy(), dets)
             if self.cam.alert:
                 self.telegram.maybe_alert(self.cam.name, img, dets)
+            if self.events is not None:
+                self._log_events(dets, img, w, h)
             time.sleep(max(0.0, self.interval - (time.time() - t0)))
+
+    def _log_events(self, dets, img, w, h):
+        """One event per newly-seen tracked object, de-duplicated per class for 10 s."""
+        now = time.time()
+        for d in dets:
+            tid = d["track_id"]
+            if tid is None or tid in self._seen_ids:
+                continue
+            self._seen_ids.add(tid)
+            if now - self._last_event.get(d["cls"], 0) < 10:
+                continue
+            self._last_event[d["cls"]] = now
+            x1, y1, x2, y2 = d["box"]
+            zones = [z.zone.name for z in self.zones if z.contains((x1 + x2) / 2 / w, y2 / h)]
+            rec = None
+            if self.recorder and self.recorder.recording and self.recorder.current_file:
+                rec = f"{self.cam.id}/{self.recorder.current_file.name}"
+            try:
+                self.events.add(self.cam.id, d["cls"], d["conf"], zones, img, rec)
+            except Exception:  # noqa: BLE001
+                log.exception("[%s] could not log event", self.cam.id)
+        if len(self._seen_ids) > 10000:
+            self._seen_ids.clear()
 
     def snapshot(self) -> bytes | None:
         """Latest live frame without overlays (used by the zone editor)."""

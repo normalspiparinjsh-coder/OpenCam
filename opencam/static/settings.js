@@ -96,7 +96,9 @@ function renderCams() {
       <div class="row">
         <label class="toggle"><input type="checkbox" data-k="record"> Record</label>
         <label class="toggle"><input type="checkbox" data-k="alert"> Telegram alerts</label>
-      </div>`;
+      </div>
+      <div class="field-label" style="margin-top:10px">Objects for this camera <span class="hint">(none ticked = use global Detection list)</span></div>
+      <div class="checks" data-c="classes"></div>`;
     el.querySelectorAll('[data-k]').forEach(inp => {
       const k = inp.dataset.k;
       if (inp.type === 'checkbox') { inp.checked = c[k] ?? true; inp.onchange = () => { c[k] = inp.checked; markDirty(); }; }
@@ -106,6 +108,7 @@ function renderCams() {
       if (confirm(`Remove camera "${c.name}"? Recordings stay on disk.`)) { cfg.cameras.splice(i, 1); renderCams(); markDirty(); }
     };
     el.querySelector('[data-a=zones]').onclick = () => openZones(c);
+    checks(el.querySelector('[data-c=classes]'), c.classes || [], v => c.classes = v);
     el.querySelectorAll('[data-a=test]').forEach(b => b.onclick = async () => {
       const f = b.dataset.f, s = el.querySelector(`[data-s=${f}]`);
       s.className = 'status'; s.textContent = 'Testing…'; b.disabled = true;

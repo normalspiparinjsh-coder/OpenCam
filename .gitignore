@@ -9,3 +9,5 @@ __pycache__/
 .DS_Store
 config.yaml
 .uv-bootstrap/
+events.db
+events.db-*

@@ -9,68 +9,226 @@
 <body>
 <header>
   <h1>Open<span>Cam</span></h1>
-  <nav><button id="t-live" class="on">Live</button><button id="t-rec">Recordings</button><a href="/settings">Settings</a></nav>
+  <nav>
+    <button data-tab="live" class="on">Live</button>
+    <button data-tab="events">Events</button>
+    <button data-tab="recs">Recordings</button>
+    <a href="/settings">Settings</a>
+  </nav>
   <div class="meta" id="meta"></div>
 </header>
 <main>
-  <section id="live" class="grid"></section>
-  <section id="recs" class="hidden"><table><thead><tr><th>Camera</th><th>Clip</th><th>Size</th></tr></thead><tbody id="rec-body"></tbody></table></section>
-</main>
-<script>
-const live = document.getElementById('live');
-const cards = {};
+  <!-- Live -->
+  <section id="tab-live" class="plain">
+    <div class="today">
+      <div class="today-head"><h2>Today</h2><div class="stats" id="today-totals"></div></div>
+      <div id="hourly"></div>
+    </div>
+    <div class="grid" id="live"></div>
+  </section>
 
+  <!-- Events -->
+  <section id="tab-events" class="plain hidden">
+    <div class="filters">
+      <select id="f-cam"><option value="">All cameras</option></select>
+      <select id="f-cls"><option value="">All objects</option></select>
+      <span class="hint" id="f-count"></span>
+    </div>
+    <div class="gallery" id="gallery"></div>
+    <div style="text-align:center;margin:16px"><button class="btn" id="more">Load more</button></div>
+  </section>
+
+  <!-- Recordings -->
+  <section id="tab-recs" class="plain hidden">
+    <table><thead><tr><th>Camera</th><th>Clip</th><th>Size</th></tr></thead><tbody id="rec-body"></tbody></table>
+  </section>
+</main>
+
+<!-- Full-screen camera -->
+<div class="modal hidden" id="fs">
+  <div class="modal-box wide">
+    <div class="sec-head"><h2 id="fs-title"></h2><button class="btn" id="fs-close">Close</button></div>
+    <img id="fs-img" class="fs-img" alt="">
+    <h2 style="margin-top:14px">Recent events</h2>
+    <div class="gallery small" id="fs-events"></div>
+  </div>
+</div>
+
+<!-- Snapshot viewer -->
+<div class="modal hidden" id="snap"><div class="modal-box wide"><div class="sec-head"><h2 id="snap-title"></h2><button class="btn" id="snap-close">Close</button></div><img id="snap-img" class="fs-img" alt=""><div id="snap-links" class="hint" style="margin-top:8px"></div></div></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ICON = { person: '🚶', car: '🚗', truck: '🚚', bus: '🚌', motorcycle: '🏍', bicycle: '🚲', cat: '🐈', dog: '🐕', bird: '🐦' };
+const CLS_COLOR = { person: '#ff5e1e', car: '#4da3ff', truck: '#4da3ff', cat: '#3ecf72', dog: '#3ecf72' };
+const cards = {};
+let cams = [], activeTab = 'live';
+
+// ---------- tabs ----------
+function tab(name) {
+  activeTab = name;
+  document.querySelectorAll('nav [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  for (const t of ['live', 'events', 'recs']) $('tab-' + t).classList.toggle('hidden', t !== name);
+  if (name === 'events') loadEvents(true);
+  if (name === 'recs') loadRecs();
+  history.replaceState(null, '', name === 'live' ? '/' : '#' + name);
+}
+document.querySelectorAll('nav [data-tab]').forEach(b => b.onclick = () => tab(b.dataset.tab));
+
+// ---------- live ----------
+function fmt(obj) { return Object.entries(obj).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'; }
 function card(c) {
   const el = document.createElement('div');
   el.className = 'cam';
-  el.innerHTML = `<img src="/stream/${c.id}" alt="${c.name}">
+  el.innerHTML = `<img src="/stream/${encodeURIComponent(c.id)}" alt="">
     <div class="bar"><span class="dot"></span><span class="name"></span><span class="rec"></span><div class="chips"></div></div>
     <div class="zones"></div>`;
   el.querySelector('.name').textContent = c.name;
-  live.appendChild(el);
+  el.querySelector('img').onclick = () => openCam(c);
+  $('live').appendChild(el);
   return el;
 }
-
-function fmt(obj) { return Object.entries(obj).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'; }
 
 async function refresh() {
   try {
     const s = await (await fetch('/api/status')).json();
-    document.getElementById('meta').textContent = `${s.info.backend} · ${s.info.model}`;
-    if (!s.cameras.length) live.innerHTML = '<div class="empty">No cameras running. Add one in <a href="/settings">Settings</a>.</div>';
-    for (const c of s.cameras) {
+    $('meta').textContent = `${s.info.backend} · ${s.info.model}` + (s.info.telegram ? ' · Telegram on' : '');
+    cams = s.cameras;
+    const ids = new Set(cams.map(c => c.id));
+    for (const id of Object.keys(cards)) if (!ids.has(id)) { cards[id].remove(); delete cards[id]; }
+    if (!cams.length && !$('live').querySelector('.empty'))
+      $('live').innerHTML = '<div class="empty">No cameras running. Add one in <a href="/settings">Settings</a>.</div>';
+    for (const c of cams) {
+      $('live').querySelector('.empty')?.remove();
       const el = cards[c.id] || (cards[c.id] = card(c));
+      el.querySelector('.name').textContent = c.name;
       el.querySelector('.dot').classList.toggle('on', c.online);
       el.querySelector('.rec').textContent = c.recording ? '● REC' : '';
       el.querySelector('.chips').innerHTML =
-        Object.entries(c.objects).map(([k, v]) => `<span class="chip">${k} <b>${v}</b></span>`).join('') +
+        Object.entries(c.objects).map(([k, v]) => `<span class="chip">${ICON[k] || ''} ${esc(k)} <b>${v}</b></span>`).join('') +
         `<span class="chip">${c.infer_ms} ms</span>`;
       el.querySelector('.zones').innerHTML = c.zones.map(z =>
-        `<div>▸ ${z.name}: now ${fmt(z.current)} · entered ${fmt(z.entries)}</div>`).join('');
+        `<div>▸ ${esc(z.name)}: now ${esc(fmt(z.current))} · entered ${esc(fmt(z.entries))}</div>`).join('');
     }
+    fillFilters();
   } catch (e) {}
 }
 
+async function loadStats() {
+  try {
+    const s = await (await fetch('/api/stats')).json();
+    const totals = {};
+    for (const per of Object.values(s.by_camera)) for (const [k, v] of Object.entries(per)) totals[k] = (totals[k] || 0) + v;
+    $('today-totals').innerHTML = Object.keys(totals).length
+      ? Object.entries(totals).sort((a, b) => b[1] - a[1]).map(([k, v]) =>
+          `<div class="stat"><span>${ICON[k] || ''} ${esc(k)}</span><b>${v}</b></div>`).join('') +
+        Object.entries(s.by_camera).map(([cam, per]) =>
+          `<div class="stat sub"><span>${esc(camName(cam))}</span><b>${Object.values(per).reduce((a, b) => a + b, 0)}</b></div>`).join('')
+      : '<span class="hint">No events yet today.</span>';
+    $('hourly').innerHTML = hourlyChart(s.hourly);
+  } catch (e) {}
+}
+
+function hourlyChart(hourly) {
+  const series = Object.entries(hourly);
+  if (!series.length) return '';
+  const W = 960, H = 90, pad = 18, bw = (W - 2 * pad) / 24;
+  const stacks = Array.from({ length: 24 }, (_, h) => series.map(([k, arr]) => [k, arr[h]]));
+  const max = Math.max(1, ...stacks.map(s => s.reduce((a, [, v]) => a + v, 0)));
+  const now = new Date().getHours();
+  let bars = '';
+  stacks.forEach((st, h) => {
+    let y = H - pad;
+    for (const [k, v] of st) {
+      if (!v) continue;
+      const bh = (v / max) * (H - 2 * pad);
+      y -= bh;
+      bars += `<rect x="${pad + h * bw + 2}" y="${y}" width="${bw - 4}" height="${bh}" rx="2" fill="${CLS_COLOR[k] || '#8a8a90'}"><title>${h}:00 · ${k} ${v}</title></rect>`;
+    }
+    if (h % 3 === 0) bars += `<text x="${pad + h * bw + bw / 2}" y="${H - 4}" text-anchor="middle">${h}</text>`;
+  });
+  bars += `<line x1="${pad + (now + 0.5) * bw}" x2="${pad + (now + 0.5) * bw}" y1="${pad - 8}" y2="${H - pad}" class="nowline"/>`;
+  const legend = series.map(([k]) => `<span><i style="background:${CLS_COLOR[k] || '#8a8a90'}"></i>${esc(k)}</span>`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart">${bars}</svg><div class="legend">${legend}</div>`;
+}
+
+// ---------- events ----------
+let evBefore = null;
+function camName(id) { return cams.find(c => c.id === id)?.name || id; }
+function fillFilters() {
+  const sel = $('f-cam');
+  if (sel.options.length - 1 !== cams.length) {
+    const v = sel.value;
+    sel.innerHTML = '<option value="">All cameras</option>' + cams.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+    sel.value = v;
+  }
+}
+function evCard(e) {
+  const t = new Date(e.ts * 1000);
+  const d = document.createElement('div');
+  d.className = 'ev';
+  d.innerHTML = `<img loading="lazy" src="/snapshots/${e.snapshot}" alt="">
+    <div class="ev-meta"><b>${ICON[e.cls] || ''} ${esc(e.cls)}</b> <span>${Math.round(e.conf * 100)}%</span>
+    <div class="hint">${esc(camName(e.camera))} · ${t.toLocaleDateString()} ${t.toLocaleTimeString()}${e.zones ? ' · ' + esc(e.zones) : ''}${e.recording ? ' · 🎞' : ''}</div></div>`;
+  d.onclick = () => openSnap(e);
+  return d;
+}
+async function loadEvents(reset) {
+  if (reset) { evBefore = null; $('gallery').innerHTML = ''; }
+  const q = new URLSearchParams({ limit: 60 });
+  if ($('f-cam').value) q.set('camera', $('f-cam').value);
+  if ($('f-cls').value) q.set('cls', $('f-cls').value);
+  if (evBefore) q.set('before', evBefore);
+  const rows = await (await fetch('/api/events?' + q)).json();
+  rows.forEach(e => $('gallery').appendChild(evCard(e)));
+  if (rows.length) evBefore = rows[rows.length - 1].ts;
+  $('more').classList.toggle('hidden', rows.length < 60);
+  if (!$('gallery').children.length) $('gallery').innerHTML = '<div class="empty">No events yet.</div>';
+}
+$('f-cam').onchange = $('f-cls').onchange = () => loadEvents(true);
+$('more').onclick = () => loadEvents(false);
+['person', 'car', 'truck', 'bicycle', 'motorcycle', 'cat', 'dog', 'bird'].forEach(c =>
+  $('f-cls').insertAdjacentHTML('beforeend', `<option value="${c}">${c}</option>`));
+
+function openSnap(e) {
+  const t = new Date(e.ts * 1000);
+  $('snap-title').textContent = `${e.cls} · ${camName(e.camera)} · ${t.toLocaleString()}`;
+  $('snap-img').src = '/snapshots/' + e.snapshot;
+  $('snap-links').innerHTML = e.recording ? `<a href="/recordings/${e.recording}" target="_blank">▶ Open recording</a>` : 'No recording for this event.';
+  $('snap').classList.remove('hidden');
+}
+$('snap-close').onclick = () => $('snap').classList.add('hidden');
+
+// ---------- full-screen camera ----------
+async function openCam(c) {
+  $('fs-title').textContent = c.name;
+  $('fs-img').src = `/stream/${encodeURIComponent(c.id)}`;
+  $('fs').classList.remove('hidden');
+  const rows = await (await fetch(`/api/events?camera=${encodeURIComponent(c.id)}&limit=12`)).json();
+  $('fs-events').innerHTML = rows.length ? '' : '<div class="hint">No events yet.</div>';
+  rows.forEach(e => $('fs-events').appendChild(evCard(e)));
+}
+$('fs-close').onclick = () => { $('fs').classList.add('hidden'); $('fs-img').src = ''; };
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!$('snap').classList.contains('hidden')) return $('snap-close').click();
+  if (!$('fs').classList.contains('hidden')) $('fs-close').click();
+});
+
+// ---------- recordings ----------
 async function loadRecs() {
   const rows = await (await fetch('/api/recordings')).json();
-  document.getElementById('rec-body').innerHTML = rows.map(r =>
-    `<tr><td>${r.camera}</td><td><a href="/recordings/${r.camera}/${r.file}" target="_blank">${r.file}</a></td><td>${r.size_mb} MB</td></tr>`
-  ).join('') || '<tr><td colspan="3">No recordings yet.</td></tr>';
+  $('rec-body').innerHTML = rows.map(r =>
+    `<tr><td>${esc(camName(r.camera))}</td><td><a href="/recordings/${encodeURIComponent(r.camera)}/${encodeURIComponent(r.file)}" target="_blank">${esc(r.file)}</a></td><td>${r.size_mb} MB</td></tr>`
+  ).join('') || '<tr><td colspan="3" class="hint">No recordings yet.</td></tr>';
 }
 
-function tab(which) {
-  document.getElementById('t-live').classList.toggle('on', which === 'live');
-  document.getElementById('t-rec').classList.toggle('on', which === 'rec');
-  live.classList.toggle('hidden', which !== 'live');
-  document.getElementById('recs').classList.toggle('hidden', which !== 'rec');
-  if (which === 'rec') loadRecs();
-}
-document.getElementById('t-live').onclick = () => tab('live');
-document.getElementById('t-rec').onclick = () => tab('rec');
-
-if (location.hash === '#recordings') tab('rec');
-refresh();
+const h = location.hash.slice(1);
+if (h === 'recordings' || h === 'recs') tab('recs'); else if (h === 'events') tab('events');
+refresh(); loadStats();
 setInterval(refresh, 1000);
+setInterval(loadStats, 15000);
 </script>
 </body>
 </html>

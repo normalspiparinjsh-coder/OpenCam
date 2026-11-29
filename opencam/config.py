@@ -55,6 +55,7 @@ class Camera:
     enabled: bool = True
     record: bool = True
     alert: bool = True
+    classes: list[str] = field(default_factory=list)  # empty = use detection.classes
 
 
 @dataclass
@@ -94,7 +95,8 @@ def load(path: str | Path = "config.yaml") -> Config:
         cams.append(Camera(id=c["id"], name=c.get("name", c["id"]),
                            main_url=c["main_url"], sub_url=c.get("sub_url") or c["main_url"],
                            zones=zones, enabled=c.get("enabled", True),
-                           record=c.get("record", True), alert=c.get("alert", True)))
+                           record=c.get("record", True), alert=c.get("alert", True),
+                           classes=c.get("classes") or []))
     return Config(cameras=cams, detection=raw.get("detection", {}),
                   recording=raw.get("recording", {}), alerts=raw.get("alerts", {}),
                   web=raw.get("web", {}), root=root)

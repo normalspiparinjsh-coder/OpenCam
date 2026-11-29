@@ -162,6 +162,25 @@ def create_app(mgr: Manager) -> FastAPI:
 
         return StreamingResponse(gen(), media_type="multipart/x-mixed-replace; boundary=frame")
 
+    @app.get("/api/events")
+    def events(camera: str | None = None, cls: str | None = None, before: float | None = None,
+               limit: int = 60):
+        return mgr.events.query(camera=camera, cls=cls, before=before, limit=limit)
+
+    @app.get("/api/stats")
+    def stats():
+        import datetime as dt
+        midnight = dt.datetime.combine(dt.date.today(), dt.time()).timestamp()
+        return mgr.events.stats(midnight)
+
+    @app.get("/snapshots/{cam_id}/{name}")
+    def snapshot_file(cam_id: str, name: str):
+        base = mgr.events.snap_dir.resolve()
+        f = (base / cam_id / name).resolve()
+        if base not in f.parents or not f.exists():
+            raise HTTPException(404)
+        return FileResponse(f, media_type="image/jpeg")
+
     @app.get("/api/recordings")
     def recordings():
         out = []
