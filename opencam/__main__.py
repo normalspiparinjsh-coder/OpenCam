@@ -8,8 +8,7 @@ import platform
 import uvicorn
 
 from . import config as cfgmod
-from .detector import pick_backend
-from .engine import CameraWorker
+from .manager import Manager
 from .notifier import Telegram
 from .web import create_app
 
@@ -21,30 +20,28 @@ def main():
     args = ap.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    cfg = cfgmod.load(args.config)
-    tg = Telegram(cfg.alerts.get("telegram", {}))
 
     if args.test_telegram:
-        import numpy as np, cv2
+        import cv2
+        import numpy as np
+        cfg = cfgmod.load(args.config)
+        tg = Telegram(cfg.alerts.get("telegram", {}))
         img = np.zeros((120, 400, 3), np.uint8)
         cv2.putText(img, "OpenCam test", (20, 70), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (30, 94, 255), 2)
         ok = tg.enabled and tg.send_photo(cv2.imencode(".jpg", img)[1].tobytes(), "OpenCam test alert")
         print("Telegram test:", "sent" if ok else "FAILED (check token / chat id in .env)")
         return
 
-    backend = pick_backend(cfg.detection.get("backend", "auto"))
-    logging.info("platform %s, detection backend %s", platform.machine(), backend)
-    workers = {c.id: CameraWorker(c, cfg, backend, tg).start() for c in cfg.cameras}
-    used = next(iter(workers.values())).detector.backend if workers else backend
-    info = {"backend": used, "model": cfg.detection.get("model", "yolo11n")}
-    rec_dir = cfg.root / cfg.recording.get("dir", "recordings")
-    app = create_app(workers, rec_dir, info)
+    logging.info("platform %s", platform.machine())
+    mgr = Manager(args.config)
+    mgr.start()
+    web = mgr.cfg.web
     try:
-        uvicorn.run(app, host=cfg.web.get("host", "127.0.0.1"), port=int(cfg.web.get("port", 8080)),
-                    log_level="warning")
+        uvicorn.run(create_app(mgr), host=web.get("host", "127.0.0.1"),
+                    port=int(web.get("port", 8080)), log_level="warning",
+                    timeout_graceful_shutdown=2)
     finally:
-        for w in workers.values():
-            w.stop()
+        mgr.stop()
 
 
 if __name__ == "__main__":

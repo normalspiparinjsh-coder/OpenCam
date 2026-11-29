@@ -1,35 +1,161 @@
-"""FastAPI web UI: live grid (MJPEG), status API, recordings list."""
+"""FastAPI web UI: live grid (MJPEG), settings, status API, recordings."""
 from __future__ import annotations
 
 import asyncio
+import copy
+import logging
+import os
+import re
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi import Body, FastAPI, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
+from . import config as cfgmod
+from .manager import Manager
+
+log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
+MASK = "••••••"
+_URL_CRED = re.compile(r"^(rtsps?://)([^@/]+)@")
+COMMON_CLASSES = ["person", "bicycle", "car", "motorcycle", "bus", "truck",
+                  "bird", "cat", "dog", "horse", "sheep", "cow", "backpack", "umbrella"]
 
 
-def create_app(workers: dict, rec_dir: Path, info: dict) -> FastAPI:
+def _mask_url(url: str) -> str:
+    """Hide literal credentials but keep ${VAR} placeholders visible."""
+    m = _URL_CRED.match(url or "")
+    if not m or "${" in m.group(2):
+        return url
+    return _URL_CRED.sub(rf"\1{MASK}@", url)
+
+
+def _mask(raw: dict) -> dict:
+    raw = copy.deepcopy(raw)
+    for c in raw.get("cameras", []) or []:
+        for k in ("main_url", "sub_url"):
+            if c.get(k):
+                c[k] = _mask_url(c[k])
+    tg = (raw.get("alerts") or {}).get("telegram") or {}
+    if tg.get("bot_token") and "${" not in str(tg["bot_token"]):
+        tg["bot_token"] = MASK
+    return raw
+
+
+def _unmask(new: dict, old: dict) -> dict:
+    """Put back secrets the UI only saw masked."""
+    old_cams = {c.get("id"): c for c in old.get("cameras", []) or []}
+    for c in new.get("cameras", []) or []:
+        prev = old_cams.get(c.get("id"), {})
+        for k in ("main_url", "sub_url"):
+            if MASK in str(c.get(k, "")) and prev.get(k):
+                c[k] = prev[k]
+    tg_new = (new.get("alerts") or {}).get("telegram") or {}
+    tg_old = (old.get("alerts") or {}).get("telegram") or {}
+    if tg_new.get("bot_token") == MASK:
+        tg_new["bot_token"] = tg_old.get("bot_token", "")
+    return new
+
+
+def _validate(raw: dict) -> None:
+    ids = set()
+    for c in raw.get("cameras", []) or []:
+        cid = str(c.get("id", "")).strip()
+        if not re.fullmatch(r"[a-z0-9_-]{1,32}", cid):
+            raise ValueError(f"Camera id '{cid}' must be 1-32 chars: a-z, 0-9, - or _")
+        if cid in ids:
+            raise ValueError(f"Duplicate camera id '{cid}'")
+        ids.add(cid)
+        if not str(c.get("main_url", "")).startswith(("rtsp://", "rtsps://", "http://", "https://")):
+            raise ValueError(f"Camera '{cid}': main URL must start with rtsp://")
+        for z in c.get("zones") or []:
+            if len(z.get("points") or []) < 3:
+                raise ValueError(f"Zone '{z.get('name')}' needs at least 3 points")
+
+
+def create_app(mgr: Manager) -> FastAPI:
     app = FastAPI(title="OpenCam")
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     @app.get("/", response_class=HTMLResponse)
     def index():
         return (STATIC / "index.html").read_text()
 
+    @app.get("/settings", response_class=HTMLResponse)
+    def settings_page():
+        return (STATIC / "settings.html").read_text()
+
     @app.get("/api/status")
     def status():
-        return {"info": info, "cameras": [w.status() for w in workers.values()]}
+        return {"info": mgr.info, "cameras": [w.status() for w in mgr.workers.values()]}
+
+    @app.get("/api/config")
+    def get_config():
+        return {"config": _mask(mgr.get_raw()), "classes": COMMON_CLASSES,
+                "env": {k: bool(os.environ.get(k)) for k in
+                        ("CAM_USER", "CAM_PASS", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")}}
+
+    @app.put("/api/config")
+    async def put_config(raw: dict = Body(...)):
+        old = mgr.get_raw()
+        new = _unmask(raw, old)
+        try:
+            _validate(new)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        try:
+            await asyncio.to_thread(mgr.save_raw, new)
+        except Exception as e:  # noqa: BLE001
+            log.exception("config apply failed, reverting")
+            await asyncio.to_thread(mgr.save_raw, old)
+            raise HTTPException(400, f"Could not apply settings: {type(e).__name__}: {e}")
+        return {"ok": True, "info": mgr.info}
+
+    @app.post("/api/test-camera")
+    async def test_camera(body: dict = Body(...)):
+        url = str(body.get("url", ""))
+        cam_id = body.get("id")
+        if MASK in url:  # use the stored URL for masked credentials
+            for c in mgr.get_raw().get("cameras", []):
+                if c.get("id") == cam_id:
+                    url = c.get(body.get("field", "main_url"), url)
+        url = cfgmod.expand(url)
+
+        def probe():
+            import cv2
+            cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
+            try:
+                ok, frame = cap.read() if cap.isOpened() else (False, None)
+                return (ok, frame.shape[1], frame.shape[0]) if ok else (False, 0, 0)
+            finally:
+                cap.release()
+
+        try:
+            ok, w, h = await asyncio.wait_for(asyncio.to_thread(probe), timeout=20)
+        except asyncio.TimeoutError:
+            ok, w, h = False, 0, 0
+        return {"ok": ok, "width": w, "height": h}
+
+    @app.get("/api/snapshot/{cam_id}")
+    def snapshot(cam_id: str, raw: int = 1):
+        w = mgr.workers.get(cam_id)
+        if not w:
+            raise HTTPException(404)
+        jpg = w.snapshot() if raw else w.render()
+        if not jpg:
+            raise HTTPException(503, "No frame yet")
+        return Response(jpg, media_type="image/jpeg")
 
     @app.get("/stream/{cam_id}")
     async def stream(cam_id: str):
-        w = workers.get(cam_id)
-        if not w:
+        if cam_id not in mgr.workers:
             raise HTTPException(404)
 
         async def gen():
             while True:
-                jpg = w.render()
+                w = mgr.workers.get(cam_id)  # survives a settings reload
+                jpg = w.render() if w else None
                 if jpg:
                     yield (b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n")
                 await asyncio.sleep(0.1)
@@ -39,15 +165,16 @@ def create_app(workers: dict, rec_dir: Path, info: dict) -> FastAPI:
     @app.get("/api/recordings")
     def recordings():
         out = []
-        for f in sorted(rec_dir.glob("*/*.mp4"), reverse=True)[:200]:
+        for f in sorted(mgr.rec_dir.glob("*/*.mp4"), key=lambda p: p.name, reverse=True)[:200]:
             out.append({"camera": f.parent.name, "file": f.name,
                         "size_mb": round(f.stat().st_size / 1e6, 1)})
         return out
 
     @app.get("/recordings/{cam_id}/{name}")
     def recording(cam_id: str, name: str):
+        rec_dir = mgr.rec_dir.resolve()
         f = (rec_dir / cam_id / name).resolve()
-        if rec_dir.resolve() not in f.parents or not f.exists():
+        if rec_dir not in f.parents or not f.exists():
             raise HTTPException(404)
         return FileResponse(f, media_type="video/mp4")
 

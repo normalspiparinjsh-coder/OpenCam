@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenCam · Settings</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <h1>Open<span>Cam</span></h1>
+  <nav><a href="/">Live</a><a href="/#recordings">Recordings</a><a href="/settings" class="on">Settings</a></nav>
+  <div class="meta" id="meta"></div>
+</header>
+<main class="narrow">
+  <div id="secrets" class="note"></div>
+
+  <section>
+    <div class="sec-head"><h2>Cameras</h2><button class="btn" id="add-cam">+ Add camera</button></div>
+    <p class="hint">Use <code>${CAM_USER}</code> and <code>${CAM_PASS}</code> in URLs so passwords stay in <code>.env</code>. Main stream is recorded, sub stream is used for detection and the live view.</p>
+    <div id="cams"></div>
+  </section>
+
+  <section>
+    <h2>Detection</h2>
+    <div class="form">
+      <label>Model
+        <select id="d-model">
+          <option value="yolo11n">YOLO11n (fastest)</option>
+          <option value="yolov8n">YOLOv8n</option>
+          <option value="yolo11s">YOLO11s (more accurate, ~3× slower)</option>
+        </select></label>
+      <label>Backend
+        <select id="d-backend">
+          <option value="auto">Auto</option><option value="openvino">OpenVINO (Intel)</option>
+          <option value="coreml">CoreML (Apple Silicon)</option><option value="mps">MPS (Apple GPU)</option>
+          <option value="cpu">CPU</option>
+        </select></label>
+      <label>Confidence <span class="val" id="d-conf-v"></span>
+        <input type="range" id="d-conf" min="0.1" max="0.9" step="0.05"></label>
+      <label>Detections per second
+        <input type="number" id="d-fps" min="1" max="15" step="1"></label>
+    </div>
+    <div class="field-label">Detect these objects</div>
+    <div class="checks" id="d-classes"></div>
+  </section>
+
+  <section>
+    <h2>Recording</h2>
+    <div class="form">
+      <label class="toggle"><input type="checkbox" id="r-enabled"> Record on detection</label>
+      <label>Clip length (s) <input type="number" id="r-clip" min="5" max="600"></label>
+      <label>Keep recording after last detection (s) <input type="number" id="r-cool" min="0" max="300"></label>
+    </div>
+    <div class="field-label">Start recording on</div>
+    <div class="checks" id="r-classes"></div>
+  </section>
+
+  <section>
+    <h2>Telegram alerts</h2>
+    <div class="form">
+      <label class="toggle"><input type="checkbox" id="t-enabled"> Send snapshot alerts</label>
+      <label>Min. time between alerts per camera (s) <input type="number" id="t-cool" min="0" max="3600"></label>
+    </div>
+    <div class="field-label">Alert on</div>
+    <div class="checks" id="t-classes"></div>
+    <p class="hint" id="t-env"></p>
+  </section>
+
+  <div class="savebar">
+    <span id="save-msg"></span>
+    <button class="btn" id="reset">Discard</button>
+    <button class="btn primary" id="save">Save &amp; apply</button>
+  </div>
+</main>
+
+<!-- Zone editor -->
+<div class="modal hidden" id="zmodal">
+  <div class="modal-box">
+    <div class="sec-head"><h2 id="z-title">Zones</h2><button class="btn" id="z-close">Close</button></div>
+    <p class="hint">Click on the image to place points. Click the first point (or press Finish) to close the zone. An object is in a zone when its feet (box bottom-centre) are inside.</p>
+    <div class="zwrap"><img id="z-img" alt=""><canvas id="z-canvas"></canvas></div>
+    <div class="zbar">
+      <button class="btn" id="z-new">+ New zone</button>
+      <button class="btn" id="z-finish" disabled>Finish zone</button>
+      <button class="btn" id="z-undo" disabled>Undo point</button>
+    </div>
+    <div id="z-list"></div>
+  </div>
+</div>
+
+<script src="/static/settings.js"></script>
+</body>
+</html>

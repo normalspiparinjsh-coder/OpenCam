@@ -30,7 +30,7 @@ class CameraWorker:
         self.rec_classes = set(rec.get("trigger_classes", ["person"]))
         self.recorder = (Recorder(cam.id, cam.main_url, cfg.root / rec.get("dir", "recordings"),
                                   int(rec.get("clip_seconds", 30)), int(rec.get("cooldown_seconds", 10)))
-                         if rec.get("enabled", True) else None)
+                         if rec.get("enabled", True) and cam.record else None)
         self.telegram = telegram
         self.interval = 1.0 / float(cfg.detection.get("fps", 4))
         self.dets: list[dict] = []
@@ -82,8 +82,17 @@ class CameraWorker:
                     self.recorder.trigger()
                 self.recorder.tick()
             img = self._annotate(frame.copy(), dets)
-            self.telegram.maybe_alert(self.cam.name, img, dets)
+            if self.cam.alert:
+                self.telegram.maybe_alert(self.cam.name, img, dets)
             time.sleep(max(0.0, self.interval - (time.time() - t0)))
+
+    def snapshot(self) -> bytes | None:
+        """Latest live frame without overlays (used by the zone editor)."""
+        frame, _ = self.stream.latest()
+        if frame is None:
+            return None
+        ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        return buf.tobytes() if ok else None
 
     def render(self) -> bytes | None:
         """Latest live frame with the most recent detections drawn on it."""

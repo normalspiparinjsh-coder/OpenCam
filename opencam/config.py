@@ -52,6 +52,9 @@ class Camera:
     main_url: str
     sub_url: str
     zones: list[Zone] = field(default_factory=list)
+    enabled: bool = True
+    record: bool = True
+    alert: bool = True
 
 
 @dataclass
@@ -64,17 +67,34 @@ class Config:
     root: Path
 
 
+def load_raw(path: str | Path) -> dict:
+    """The YAML as written, with ${VAR} placeholders intact (safe to show in the UI)."""
+    return yaml.safe_load(Path(path).read_text()) or {}
+
+
+def save_raw(path: str | Path, raw: dict) -> None:
+    path = Path(path)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True))
+    tmp.replace(path)
+
+
+def expand(value):
+    return _expand(value)
+
+
 def load(path: str | Path = "config.yaml") -> Config:
     path = Path(path).resolve()
     root = path.parent
     load_dotenv(root / ".env")
-    raw = _expand(yaml.safe_load(path.read_text()))
+    raw = _expand(load_raw(path))
     cams = []
     for c in raw.get("cameras", []):
         zones = [Zone(**z) for z in (c.get("zones") or [])]
         cams.append(Camera(id=c["id"], name=c.get("name", c["id"]),
                            main_url=c["main_url"], sub_url=c.get("sub_url") or c["main_url"],
-                           zones=zones))
+                           zones=zones, enabled=c.get("enabled", True),
+                           record=c.get("record", True), alert=c.get("alert", True)))
     return Config(cameras=cams, detection=raw.get("detection", {}),
                   recording=raw.get("recording", {}), alerts=raw.get("alerts", {}),
                   web=raw.get("web", {}), root=root)
