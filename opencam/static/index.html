@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenCam</title>
+<style>
+  :root { --bg:#0b0b0c; --panel:#161618; --line:#2a2a2e; --text:#f2f2f2; --muted:#8a8a90; --accent:#ff5e1e; --ok:#3ecf72; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
+  header { display:flex; align-items:center; gap:16px; padding:12px 20px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; letter-spacing:.02em; }
+  header h1 span { color:var(--accent); }
+  header .meta { color:var(--muted); font-size:12px; margin-left:auto; }
+  nav button { background:none; border:0; color:var(--muted); font:inherit; padding:6px 10px; cursor:pointer; border-radius:6px; }
+  nav button.on { color:var(--text); background:var(--panel); }
+  main { padding:16px 20px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(480px, 1fr)); gap:16px; }
+  .cam { background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .cam img { width:100%; aspect-ratio:16/9; object-fit:contain; display:block; background:#000; }
+  .bar { display:flex; align-items:center; gap:10px; padding:10px 12px; }
+  .dot { width:8px; height:8px; border-radius:50%; background:#555; }
+  .dot.on { background:var(--ok); }
+  .rec { color:#ff3b3b; font-weight:600; font-size:12px; }
+  .name { font-weight:600; }
+  .chips { margin-left:auto; display:flex; gap:6px; flex-wrap:wrap; }
+  .chip { background:#222226; border-radius:999px; padding:2px 8px; font-size:12px; color:var(--muted); }
+  .chip b { color:var(--text); font-weight:600; }
+  .zones { padding:0 12px 12px; display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; }
+  td, th { text-align:left; padding:8px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; }
+  a { color:var(--accent); }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Open<span>Cam</span></h1>
+  <nav><button id="t-live" class="on">Live</button><button id="t-rec">Recordings</button></nav>
+  <div class="meta" id="meta"></div>
+</header>
+<main>
+  <section id="live" class="grid"></section>
+  <section id="recs" class="hidden"><table><thead><tr><th>Camera</th><th>Clip</th><th>Size</th></tr></thead><tbody id="rec-body"></tbody></table></section>
+</main>
+<script>
+const live = document.getElementById('live');
+const cards = {};
+
+function card(c) {
+  const el = document.createElement('div');
+  el.className = 'cam';
+  el.innerHTML = `<img src="/stream/${c.id}" alt="${c.name}">
+    <div class="bar"><span class="dot"></span><span class="name"></span><span class="rec"></span><div class="chips"></div></div>
+    <div class="zones"></div>`;
+  el.querySelector('.name').textContent = c.name;
+  live.appendChild(el);
+  return el;
+}
+
+function fmt(obj) { return Object.entries(obj).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'; }
+
+async function refresh() {
+  try {
+    const s = await (await fetch('/api/status')).json();
+    document.getElementById('meta').textContent = `${s.info.backend} · ${s.info.model}`;
+    for (const c of s.cameras) {
+      const el = cards[c.id] || (cards[c.id] = card(c));
+      el.querySelector('.dot').classList.toggle('on', c.online);
+      el.querySelector('.rec').textContent = c.recording ? '● REC' : '';
+      el.querySelector('.chips').innerHTML =
+        Object.entries(c.objects).map(([k, v]) => `<span class="chip">${k} <b>${v}</b></span>`).join('') +
+        `<span class="chip">${c.infer_ms} ms</span>`;
+      el.querySelector('.zones').innerHTML = c.zones.map(z =>
+        `<div>▸ ${z.name}: now ${fmt(z.current)} · entered ${fmt(z.entries)}</div>`).join('');
+    }
+  } catch (e) {}
+}
+
+async function loadRecs() {
+  const rows = await (await fetch('/api/recordings')).json();
+  document.getElementById('rec-body').innerHTML = rows.map(r =>
+    `<tr><td>${r.camera}</td><td><a href="/recordings/${r.camera}/${r.file}" target="_blank">${r.file}</a></td><td>${r.size_mb} MB</td></tr>`
+  ).join('') || '<tr><td colspan="3">No recordings yet.</td></tr>';
+}
+
+function tab(which) {
+  document.getElementById('t-live').classList.toggle('on', which === 'live');
+  document.getElementById('t-rec').classList.toggle('on', which === 'rec');
+  live.classList.toggle('hidden', which !== 'live');
+  document.getElementById('recs').classList.toggle('hidden', which !== 'rec');
+  if (which === 'rec') loadRecs();
+}
+document.getElementById('t-live').onclick = () => tab('live');
+document.getElementById('t-rec').onclick = () => tab('rec');
+
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>

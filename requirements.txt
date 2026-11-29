@@ -1,0 +1,15 @@
+ultralytics>=8.3
+opencv-python
+fastapi
+uvicorn[standard]
+pyyaml
+requests
+imageio-ffmpeg
+lap
+# Intel Mac: last PyTorch build for x86_64 macOS, needs NumPy 1.x
+torch==2.2.2; platform_system == "Darwin" and platform_machine == "x86_64"
+torchvision==0.17.2; platform_system == "Darwin" and platform_machine == "x86_64"
+numpy<2; platform_system == "Darwin" and platform_machine == "x86_64"
+openvino; platform_machine == "x86_64"
+# Apple Silicon: CoreML export
+coremltools; platform_system == "Darwin" and platform_machine == "arm64"

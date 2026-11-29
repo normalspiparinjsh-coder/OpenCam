@@ -1,0 +1,47 @@
+# OpenCam configuration. Copy to config.yaml and edit.
+# Secrets go in .env and are referenced as ${VAR}. Never put passwords here.
+
+cameras:
+  - id: front
+    name: Front
+    # Full-res stream, used for recordings (copied, not re-encoded).
+    main_url: rtsp://${CAM_USER}:${CAM_PASS}@192.168.1.10:554/stream1
+    # Low-res stream, used for detection and the live grid.
+    sub_url: rtsp://${CAM_USER}:${CAM_PASS}@192.168.1.10:554/stream2
+    zones:
+      # Polygon points are normalized 0..1 (x, y) of the frame.
+      - name: driveway
+        points: [[0.0, 0.5], [1.0, 0.5], [1.0, 1.0], [0.0, 1.0]]
+        classes: [person, car]
+  - id: back
+    name: Back
+    main_url: rtsp://${CAM_USER}:${CAM_PASS}@192.168.1.11:554/stream1
+    sub_url: rtsp://${CAM_USER}:${CAM_PASS}@192.168.1.11:554/stream2
+    zones: []
+
+detection:
+  model: yolo11n          # yolov8n or yolo11n
+  backend: auto           # auto | openvino | coreml | mps | cpu
+  confidence: 0.45
+  fps: 4                  # detection rate per camera
+  imgsz: 640
+  classes: [person, car, cat, dog]
+
+recording:
+  enabled: true
+  trigger_classes: [person]
+  clip_seconds: 30        # each clip length; extended while person stays
+  cooldown_seconds: 10
+  dir: recordings
+
+alerts:
+  telegram:
+    enabled: true
+    bot_token: ${TELEGRAM_BOT_TOKEN}
+    chat_id: ${TELEGRAM_CHAT_ID}
+    classes: [person]
+    cooldown_seconds: 60  # per camera
+
+web:
+  host: 127.0.0.1
+  port: 8080

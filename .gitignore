@@ -1,0 +1,11 @@
+.env
+config.local.yaml
+recordings/
+snapshots/
+models/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+config.yaml
+.uv-bootstrap/

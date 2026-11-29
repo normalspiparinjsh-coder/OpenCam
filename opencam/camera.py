@@ -1,0 +1,68 @@
+"""Threaded RTSP reader that always holds the latest frame and reconnects."""
+from __future__ import annotations
+
+import logging
+import os
+import threading
+import time
+
+os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
+import cv2  # noqa: E402
+
+from .config import mask_url  # noqa: E402
+
+log = logging.getLogger(__name__)
+
+
+class Stream:
+    def __init__(self, cam_id: str, url: str):
+        self.cam_id = cam_id
+        self.url = url
+        self.frame = None
+        self.frame_ts = 0.0
+        self.connected = False
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name=f"cam-{cam_id}", daemon=True)
+
+    def start(self):
+        self._thread.start()
+        return self
+
+    def stop(self):
+        self._stop.set()
+
+    def latest(self):
+        with self._lock:
+            return self.frame, self.frame_ts
+
+    def _run(self):
+        backoff = 1
+        while not self._stop.is_set():
+            cap = cv2.VideoCapture(self.url, cv2.CAP_FFMPEG)
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            if not cap.isOpened():
+                log.warning("[%s] cannot open %s, retry in %ss", self.cam_id, mask_url(self.url), backoff)
+                self.connected = False
+                time.sleep(backoff)
+                backoff = min(backoff * 2, 30)
+                continue
+            log.info("[%s] connected %s", self.cam_id, mask_url(self.url))
+            self.connected = True
+            backoff = 1
+            fails = 0
+            while not self._stop.is_set():
+                ok, frame = cap.read()
+                if not ok:
+                    fails += 1
+                    if fails > 25:
+                        log.warning("[%s] stream lost, reconnecting", self.cam_id)
+                        break
+                    time.sleep(0.04)
+                    continue
+                fails = 0
+                with self._lock:
+                    self.frame = frame
+                    self.frame_ts = time.time()
+            cap.release()
+            self.connected = False
