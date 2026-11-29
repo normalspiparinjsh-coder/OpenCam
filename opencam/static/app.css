@@ -100,3 +100,10 @@ section.plain { background:none; border:0; padding:0; }
 .ev-meta .hint { margin:2px 0 0; }
 .modal-box.wide { width:min(1400px, 100%); }
 .fs-img { width:100%; display:block; border-radius:6px; background:#000; }
+
+.viewbar { display:flex; gap:16px; margin:-4px 0 12px; }
+header .meta a { color:var(--muted); text-decoration:none; }
+header .meta a:hover { color:var(--text); }
+.usage { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+.bar-outer { height:6px; background:var(--panel2); border-radius:3px; overflow:hidden; margin:6px 0 12px; }
+.bar-inner { height:100%; background:var(--accent); }

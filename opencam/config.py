@@ -66,6 +66,8 @@ class Config:
     alerts: dict
     web: dict
     root: Path
+    raw_stationary: dict = field(default_factory=dict)
+    storage: dict = field(default_factory=dict)
 
 
 def load_raw(path: str | Path) -> dict:
@@ -99,4 +101,5 @@ def load(path: str | Path = "config.yaml") -> Config:
                            classes=c.get("classes") or []))
     return Config(cameras=cams, detection=raw.get("detection", {}),
                   recording=raw.get("recording", {}), alerts=raw.get("alerts", {}),
-                  web=raw.get("web", {}), root=root)
+                  web=raw.get("web", {}), root=root,
+                  raw_stationary=raw.get("stationary") or {}, storage=raw.get("storage") or {})

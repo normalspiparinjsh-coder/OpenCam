@@ -28,8 +28,9 @@ class ZoneCounter:
             if not self.contains((x1 + x2) / 2 / w, y2 / h):
                 continue
             current[d["cls"]] = current.get(d["cls"], 0) + 1
-            tid = d["track_id"]
-            if tid is not None and tid not in self._counted:
+            tid = d.get("obj_id", d.get("track_id"))
+            # Still / parked objects are present but never count as a new entry.
+            if tid is not None and not d.get("static") and tid not in self._counted:
                 self._counted.add(tid)
                 self.entries[d["cls"]] = self.entries.get(d["cls"], 0) + 1
         if len(self._counted) > 5000:

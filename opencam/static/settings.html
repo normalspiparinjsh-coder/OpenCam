@@ -46,6 +46,17 @@
   </section>
 
   <section>
+    <h2>Still objects</h2>
+    <p class="hint">Objects that haven't moved for a while (a parked car, a chair) stay visible but stop triggering recordings, alerts, events and zone counts. They become active again once they move.</p>
+    <div class="form">
+      <label class="toggle"><input type="checkbox" id="s-enabled"> Ignore still objects</label>
+      <label>Still after (seconds) <input type="number" id="s-sec" min="5" max="600"></label>
+    </div>
+    <div class="field-label">Apply to <span class="hint">(none ticked = all objects)</span></div>
+    <div class="checks" id="s-classes"></div>
+  </section>
+
+  <section>
     <h2>Recording</h2>
     <div class="form">
       <label class="toggle"><input type="checkbox" id="r-enabled"> Record on detection</label>
@@ -65,6 +76,17 @@
     <div class="field-label">Alert on</div>
     <div class="checks" id="t-classes"></div>
     <p class="hint" id="t-env"></p>
+  </section>
+
+  <section id="storage">
+    <div class="sec-head"><h2>Storage</h2><button class="btn small" id="cleanup">Clean up now</button></div>
+    <div class="usage" id="usage"></div>
+    <div class="bar-outer"><div class="bar-inner" id="usage-bar" style="width:0"></div></div>
+    <div class="form">
+      <label>Max space for recordings + snapshots (GB, 0 = no limit) <input type="number" id="st-gb" min="0" step="1"></label>
+      <label>Delete after (days, 0 = keep) <input type="number" id="st-days" min="0" step="1"></label>
+    </div>
+    <p class="hint">Oldest files are removed first. Checked every 10 minutes.</p>
   </section>
 
   <div class="savebar">

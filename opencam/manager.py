@@ -9,6 +9,8 @@ from . import config as cfgmod
 from .detector import pick_backend
 from .engine import CameraWorker
 from .events import EventStore
+from .objects import ObjectMemory
+from .storage import Storage
 from .notifier import Telegram
 
 log = logging.getLogger(__name__)
@@ -22,6 +24,7 @@ class Manager:
         self._lock = threading.Lock()
         self.cfg: cfgmod.Config | None = None
         self.events = EventStore(self.path.parent)
+        self.memories: dict[str, ObjectMemory] = {}  # survives settings reloads
 
     @property
     def rec_dir(self) -> Path:
@@ -32,12 +35,18 @@ class Manager:
             self.cfg = cfgmod.load(self.path)
             backend = pick_backend(self.cfg.detection.get("backend", "auto"))
             tg = Telegram(self.cfg.alerts.get("telegram", {}))
-            self.workers = {c.id: CameraWorker(c, self.cfg, backend, tg, self.events).start()
+            for c in self.cfg.cameras:
+                self.memories.setdefault(c.id, ObjectMemory()).configure(self.cfg.raw_stationary)
+            self.workers = {c.id: CameraWorker(c, self.cfg, backend, tg, self.events,
+                                               self.memories[c.id]).start()
                             for c in self.cfg.cameras if c.enabled}
             used = next(iter(self.workers.values())).detector.backend if self.workers else backend
             self.info = {"backend": used, "model": self.cfg.detection.get("model", "yolo11n"),
                          "telegram": tg.enabled}
             log.info("running %d camera(s), backend %s", len(self.workers), used)
+
+    def start_services(self) -> None:
+        self.storage = Storage(self)
 
     def stop(self) -> None:
         with self._lock:

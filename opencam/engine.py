@@ -11,6 +11,7 @@ from .camera import Stream
 from .config import Camera, Config
 from .detector import Detector
 from .notifier import Telegram
+from .objects import ObjectMemory
 from .recorder import Recorder
 from .zones import ZoneCounter
 
@@ -22,10 +23,10 @@ COLORS = {"person": (30, 94, 255), "car": (255, 180, 0), "truck": (255, 180, 0),
 
 class CameraWorker:
     def __init__(self, cam: Camera, cfg: Config, backend: str, telegram: Telegram,
-                 events=None):
+                 events=None, memory: ObjectMemory | None = None):
         self.cam = cam
         self.events = events
-        self._seen_ids: set = set()
+        self.memory = memory or ObjectMemory(cfg.raw_stationary)
         self._last_event: dict[str, float] = {}
         self.stream = Stream(cam.id, cam.sub_url)
         self.detector = Detector(cfg.detection, cfg.root / "models", backend)
@@ -55,11 +56,13 @@ class CameraWorker:
 
     def status(self) -> dict:
         counts: dict[str, int] = {}
+        still = 0
         for d in self.dets:
             counts[d["cls"]] = counts.get(d["cls"], 0) + 1
+            still += bool(d.get("static"))
         return {"id": self.cam.id, "name": self.cam.name, "online": self.stream.connected,
                 "recording": bool(self.recorder and self.recorder.recording),
-                "objects": counts, "zones": [z.summary() for z in self.zones],
+                "objects": counts, "still": still, "zones": [z.summary() for z in self.zones],
                 "infer_ms": round(self.infer_ms)}
 
     def _run(self):
@@ -79,29 +82,29 @@ class CameraWorker:
                 log.exception("[%s] detection error", self.cam.id)
                 dets = []
             self.infer_ms = (time.time() - t0) * 1000
+            self.memory.update(dets)
+            active = [d for d in dets if not d["static"]]  # parked/still objects don't trigger
             self.dets = dets
             h, w = frame.shape[:2]
             for z in self.zones:
                 z.update(dets, w, h)
             if self.recorder:
-                if any(d["cls"] in self.rec_classes for d in dets):
+                if any(d["cls"] in self.rec_classes for d in active):
                     self.recorder.trigger()
                 self.recorder.tick()
             img = self._annotate(frame.copy(), dets)
             if self.cam.alert:
-                self.telegram.maybe_alert(self.cam.name, img, dets)
+                self.telegram.maybe_alert(self.cam.name, img, active)
             if self.events is not None:
                 self._log_events(dets, img, w, h)
             time.sleep(max(0.0, self.interval - (time.time() - t0)))
 
     def _log_events(self, dets, img, w, h):
-        """One event per newly-seen tracked object, de-duplicated per class for 10 s."""
+        """One event per new object (or a parked one that starts moving), max 1 per class per 10 s."""
         now = time.time()
         for d in dets:
-            tid = d["track_id"]
-            if tid is None or tid in self._seen_ids:
+            if d["static"] or not d.get("new"):
                 continue
-            self._seen_ids.add(tid)
             if now - self._last_event.get(d["cls"], 0) < 10:
                 continue
             self._last_event[d["cls"]] = now
@@ -114,8 +117,6 @@ class CameraWorker:
                 self.events.add(self.cam.id, d["cls"], d["conf"], zones, img, rec)
             except Exception:  # noqa: BLE001
                 log.exception("[%s] could not log event", self.cam.id)
-        if len(self._seen_ids) > 10000:
-            self._seen_ids.clear()
 
     def snapshot(self) -> bytes | None:
         """Latest live frame without overlays (used by the zone editor)."""
@@ -125,23 +126,28 @@ class CameraWorker:
         ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
         return buf.tobytes() if ok else None
 
-    def render(self) -> bytes | None:
-        """Latest live frame with the most recent detections drawn on it."""
+    def render(self, boxes: bool = True, zones: bool = True) -> bytes | None:
+        """Latest live frame, optionally with detections and zones drawn on it."""
         frame, _ = self.stream.latest()
         if frame is None:
             return None
-        ok, buf = cv2.imencode(".jpg", self._annotate(frame.copy(), self.dets),
+        img = self._annotate(frame.copy(), self.dets, boxes, zones) if (boxes or zones) else frame
+        ok, buf = cv2.imencode(".jpg", img,
                                [cv2.IMWRITE_JPEG_QUALITY, 75])
         return buf.tobytes() if ok else None
 
-    def _annotate(self, img, dets):
-        for z in self.zones:
-            z.draw(img)
-        for d in dets:
+    def _annotate(self, img, dets, boxes: bool = True, zones: bool = True):
+        if zones:
+            for z in self.zones:
+                z.draw(img)
+        for d in dets if boxes else []:
             x1, y1, x2, y2 = map(int, d["box"])
-            c = COLORS.get(d["cls"], (200, 200, 200))
-            cv2.rectangle(img, (x1, y1), (x2, y2), c, 2)
-            cv2.putText(img, f'{d["cls"]} {d["conf"]:.2f}', (x1, max(12, y1 - 4)),
+            if d.get("static"):  # parked / not moving: thin grey box
+                c, label, th = (150, 150, 150), f'{d["cls"]} (still)', 1
+            else:
+                c, label, th = COLORS.get(d["cls"], (200, 200, 200)), f'{d["cls"]} {d["conf"]:.2f}', 2
+            cv2.rectangle(img, (x1, y1), (x2, y2), c, th)
+            cv2.putText(img, label, (x1, max(12, y1 - 4)),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.45, c, 1, cv2.LINE_AA)
         if self.recorder and self.recorder.recording:
             cv2.circle(img, (img.shape[1] - 16, 16), 7, (0, 0, 255), -1)

@@ -49,6 +49,16 @@ class EventStore:
             self.db.commit()
             return cur.lastrowid
 
+    def delete_before(self, cutoff: float) -> None:
+        with self._lock:
+            self.db.execute("DELETE FROM events WHERE ts<?", (cutoff,))
+            self.db.commit()
+
+    def forget_snapshot(self, rel: str) -> None:
+        with self._lock:
+            self.db.execute("DELETE FROM events WHERE snapshot=?", (rel,))
+            self.db.commit()
+
     def query(self, camera: str | None = None, cls: str | None = None, since: float | None = None,
               before: float | None = None, limit: int = 100) -> list[dict]:
         sql, args = "SELECT * FROM events WHERE 1=1", []

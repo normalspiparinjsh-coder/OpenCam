@@ -27,6 +27,13 @@ detection:
   imgsz: 640
   classes: [person, car, cat, dog]
 
+# Objects that stop moving (parked car, chair) stay visible but no longer
+# trigger recordings, alerts, events or zone entries until they move again.
+stationary:
+  enabled: true
+  seconds: 20             # still for this long = ignored
+  classes: []             # empty = all objects
+
 recording:
   enabled: true
   trigger_classes: [person]
@@ -41,6 +48,10 @@ alerts:
     chat_id: ${TELEGRAM_CHAT_ID}
     classes: [person]
     cooldown_seconds: 60  # per camera
+
+storage:
+  max_gb: 50              # recordings + snapshots; oldest removed first (0 = no limit)
+  max_days: 14            # 0 = keep forever
 
 web:
   host: 127.0.0.1

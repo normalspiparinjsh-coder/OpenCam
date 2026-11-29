@@ -147,15 +147,24 @@ def create_app(mgr: Manager) -> FastAPI:
             raise HTTPException(503, "No frame yet")
         return Response(jpg, media_type="image/jpeg")
 
+    @app.get("/api/storage")
+    def storage(fresh: int = 0):
+        return mgr.storage.usage(fresh=bool(fresh))
+
+    @app.post("/api/storage/cleanup")
+    async def storage_cleanup():
+        n = await asyncio.to_thread(mgr.storage.enforce)
+        return {"deleted": n, "usage": mgr.storage.usage(fresh=True)}
+
     @app.get("/stream/{cam_id}")
-    async def stream(cam_id: str):
+    async def stream(cam_id: str, boxes: int = 1, zones: int = 1):
         if cam_id not in mgr.workers:
             raise HTTPException(404)
 
         async def gen():
             while True:
                 w = mgr.workers.get(cam_id)  # survives a settings reload
-                jpg = w.render() if w else None
+                jpg = w.render(bool(boxes), bool(zones)) if w else None
                 if jpg:
                     yield (b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n")
                 await asyncio.sleep(0.1)

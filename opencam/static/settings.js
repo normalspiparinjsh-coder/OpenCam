@@ -12,7 +12,7 @@ function slug(s) { return (s || '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').
 async function load() {
   const r = await (await fetch('/api/config')).json();
   cfg = r.config; classes = r.classes;
-  cfg.detection ??= {}; cfg.recording ??= {}; cfg.alerts ??= {}; cfg.alerts.telegram ??= {};
+  cfg.detection ??= {}; cfg.recording ??= {}; cfg.stationary ??= {}; cfg.storage ??= {}; cfg.alerts ??= {}; cfg.alerts.telegram ??= {};
   cfg.cameras ??= [];
   const env = r.env, miss = [];
   if (!env.CAM_PASS) miss.push('CAM_PASS');
@@ -68,8 +68,33 @@ function render() {
   bindChk('t-enabled', t, 'enabled', true);
   bindNum('t-cool', t, 'cooldown_seconds', 60);
   checks($('t-classes'), t.classes ?? ['person'], v => t.classes = v);
+  const st = cfg.stationary;
+  bindChk('s-enabled', st, 'enabled', true);
+  bindNum('s-sec', st, 'seconds', 20);
+  checks($('s-classes'), st.classes ?? [], v => st.classes = v);
+  bindNum('st-gb', cfg.storage, 'max_gb', 50);
+  bindNum('st-days', cfg.storage, 'max_days', 14);
   renderCams();
+  loadUsage();
 }
+
+function gb(b) { return b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : Math.round(b / 1e6) + ' MB'; }
+function showUsage(u) {
+  $('usage').innerHTML = [
+    ['Recordings', `${gb(u.recordings_bytes)} · ${u.recordings_count} clips`],
+    ['Snapshots', `${gb(u.snapshots_bytes)} · ${u.snapshots_count}`],
+    ['Total', gb(u.used_bytes) + (u.max_gb ? ` of ${u.max_gb} GB` : '')],
+    ['Disk free', gb(u.disk_free_bytes)],
+  ].map(([k, v]) => `<div class="stat"><span>${k}</span><b style="font-size:14px">${v}</b></div>`).join('');
+  $('usage-bar').style.width = u.max_gb ? Math.min(100, u.used_bytes / (u.max_gb * 1e9) * 100) + '%' : '0';
+}
+async function loadUsage() { try { showUsage(await (await fetch('/api/storage?fresh=1')).json()); } catch (e) {} }
+$('cleanup').onclick = async () => {
+  $('cleanup').disabled = true;
+  const r = await (await fetch('/api/storage/cleanup', { method: 'POST' })).json();
+  showUsage(r.usage); msg(`Cleanup removed ${r.deleted} file(s). Uses the saved limits.`, 'ok');
+  $('cleanup').disabled = false;
+};
 
 function renderCams() {
   const box = $('cams'); box.innerHTML = '';

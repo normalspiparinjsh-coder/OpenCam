@@ -15,7 +15,7 @@
     <button data-tab="recs">Recordings</button>
     <a href="/settings">Settings</a>
   </nav>
-  <div class="meta" id="meta"></div>
+  <div class="meta"><span id="meta"></span> · <a href="/settings#storage" id="storage" title="Disk used by recordings and snapshots"></a></div>
 </header>
 <main>
   <!-- Live -->
@@ -23,6 +23,10 @@
     <div class="today">
       <div class="today-head"><h2>Today</h2><div class="stats" id="today-totals"></div></div>
       <div id="hourly"></div>
+    </div>
+    <div class="viewbar">
+      <label class="toggle"><input type="checkbox" id="v-boxes"> Detection boxes</label>
+      <label class="toggle"><input type="checkbox" id="v-zones"> Zones</label>
     </div>
     <div class="grid" id="live"></div>
   </section>
@@ -77,11 +81,29 @@ function tab(name) {
 document.querySelectorAll('nav [data-tab]').forEach(b => b.onclick = () => tab(b.dataset.tab));
 
 // ---------- live ----------
+const view = JSON.parse(localStorage.getItem('opencam.view') || '{"boxes":true,"zones":true}');
+function streamUrl(id) { return `/stream/${encodeURIComponent(id)}?boxes=${+view.boxes}&zones=${+view.zones}`; }
+for (const k of ['boxes', 'zones']) {
+  const el = $('v-' + k); el.checked = view[k];
+  el.onchange = () => {
+    view[k] = el.checked; localStorage.setItem('opencam.view', JSON.stringify(view));
+    for (const [id, c] of Object.entries(cards)) c.querySelector('img').src = streamUrl(id);
+    if (!$('fs').classList.contains('hidden') && fsCam) $('fs-img').src = streamUrl(fsCam);
+  };
+}
+let fsCam = null;
+function gb(b) { return b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.round(b / 1e6) + ' MB'; }
+async function loadStorage() {
+  try {
+    const s = await (await fetch('/api/storage')).json();
+    $('storage').textContent = `💾 ${gb(s.used_bytes)}` + (s.max_gb ? ` / ${s.max_gb} GB` : '') + ` · ${gb(s.disk_free_bytes)} free`;
+  } catch (e) {}
+}
 function fmt(obj) { return Object.entries(obj).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'; }
 function card(c) {
   const el = document.createElement('div');
   el.className = 'cam';
-  el.innerHTML = `<img src="/stream/${encodeURIComponent(c.id)}" alt="">
+  el.innerHTML = `<img src="${streamUrl(c.id)}" alt="">
     <div class="bar"><span class="dot"></span><span class="name"></span><span class="rec"></span><div class="chips"></div></div>
     <div class="zones"></div>`;
   el.querySelector('.name').textContent = c.name;
@@ -107,6 +129,7 @@ async function refresh() {
       el.querySelector('.rec').textContent = c.recording ? '● REC' : '';
       el.querySelector('.chips').innerHTML =
         Object.entries(c.objects).map(([k, v]) => `<span class="chip">${ICON[k] || ''} ${esc(k)} <b>${v}</b></span>`).join('') +
+        (c.still ? `<span class="chip" title="Not moving: shown but ignored for alerts, recordings and counts">${c.still} still</span>` : '') +
         `<span class="chip">${c.infer_ms} ms</span>`;
       el.querySelector('.zones').innerHTML = c.zones.map(z =>
         `<div>▸ ${esc(z.name)}: now ${esc(fmt(z.current))} · entered ${esc(fmt(z.entries))}</div>`).join('');
@@ -203,7 +226,8 @@ $('snap-close').onclick = () => $('snap').classList.add('hidden');
 // ---------- full-screen camera ----------
 async function openCam(c) {
   $('fs-title').textContent = c.name;
-  $('fs-img').src = `/stream/${encodeURIComponent(c.id)}`;
+  fsCam = c.id;
+  $('fs-img').src = streamUrl(c.id);
   $('fs').classList.remove('hidden');
   const rows = await (await fetch(`/api/events?camera=${encodeURIComponent(c.id)}&limit=12`)).json();
   $('fs-events').innerHTML = rows.length ? '' : '<div class="hint">No events yet.</div>';
@@ -226,7 +250,8 @@ async function loadRecs() {
 
 const h = location.hash.slice(1);
 if (h === 'recordings' || h === 'recs') tab('recs'); else if (h === 'events') tab('events');
-refresh(); loadStats();
+refresh(); loadStats(); loadStorage();
+setInterval(loadStorage, 30000);
 setInterval(refresh, 1000);
 setInterval(loadStats, 15000);
 </script>

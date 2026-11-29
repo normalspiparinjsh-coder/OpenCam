@@ -35,6 +35,7 @@ def main():
     logging.info("platform %s", platform.machine())
     mgr = Manager(args.config)
     mgr.start()
+    mgr.start_services()
     web = mgr.cfg.web
     try:
         uvicorn.run(create_app(mgr), host=web.get("host", "127.0.0.1"),
