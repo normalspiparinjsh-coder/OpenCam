@@ -173,14 +173,24 @@ def create_app(mgr: Manager) -> FastAPI:
 
     @app.get("/api/events")
     def events(camera: str | None = None, cls: str | None = None, before: float | None = None,
-               limit: int = 60):
-        return mgr.events.query(camera=camera, cls=cls, before=before, limit=limit)
+               since: float | None = None, limit: int = 60):
+        return mgr.events.query(camera=camera, cls=cls, since=since, before=before, limit=limit)
 
     @app.get("/api/stats")
     def stats():
         import datetime as dt
         midnight = dt.datetime.combine(dt.date.today(), dt.time()).timestamp()
-        return mgr.events.stats(midnight)
+        out = mgr.events.stats(midnight)
+        out["since"] = max(midnight, mgr.events.counters_reset_ts())
+        return out
+
+    @app.post("/api/stats/reset")
+    def stats_reset():
+        mgr.events.reset_counters()
+        for w in mgr.workers.values():
+            for z in w.zones:
+                z.entries.clear()
+        return {"ok": True}
 
     @app.get("/snapshots/{cam_id}/{name}")
     def snapshot_file(cam_id: str, name: str):

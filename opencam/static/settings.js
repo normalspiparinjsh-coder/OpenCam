@@ -1,180 +1,190 @@
 // OpenCam settings page
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const CLASSES = ['person', 'car', 'truck', 'bicycle', 'motorcycle', 'cat', 'dog', 'bird'];
 const ZCOLORS = ['#ff5e1e', '#3ecf72', '#4da3ff', '#ffcc33', '#c77dff', '#ff6b9a'];
-let cfg = null, classes = [], dirty = false;
+const BRANDS = {
+  tapo: ['/stream1', '/stream2'],
+  reolink: ['/h264Preview_01_main', '/h264Preview_01_sub'],
+  hikvision: ['/Streaming/Channels/101', '/Streaming/Channels/102'],
+  dahua: ['/cam/realmonitor?channel=1&subtype=0', '/cam/realmonitor?channel=1&subtype=1'],
+};
+let cfg = null, saved = '', openCam = null;
 
-function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-function markDirty() { dirty = true; msg('Unsaved changes', ''); }
+document.querySelectorAll('[data-icon]').forEach(el => el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon, 16)));
+$('settings-btn').innerHTML = icon('settings', 18);
+$('z-close').innerHTML = icon('x', 18);
+
+function changed() {
+  const dirty = JSON.stringify(cfg) !== saved;
+  $('savebar').classList.toggle('hidden', !dirty);
+  if (dirty) msg('Unsaved changes', '');
+}
 function msg(text, cls) { const m = $('save-msg'); m.textContent = text; m.className = cls || ''; }
-
-function slug(s) { return (s || '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-|-$/g, '').slice(0, 32); }
+function toast(text, cls) { $('savebar').classList.remove('hidden'); msg(text, cls); setTimeout(changed, 2500); }
+const slug = (s) => (s || '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-|-$/g, '').slice(0, 32);
+function host(url) { const m = /@([^/:?]+)/.exec(url || '') || /:\/\/([^/:?]+)/.exec(url || ''); return m ? m[1] : 'no address'; }
 
 async function load() {
   const r = await (await fetch('/api/config')).json();
-  cfg = r.config; classes = r.classes;
-  cfg.detection ??= {}; cfg.recording ??= {}; cfg.stationary ??= {}; cfg.storage ??= {}; cfg.alerts ??= {}; cfg.alerts.telegram ??= {};
-  cfg.cameras ??= [];
-  const env = r.env, miss = [];
-  if (!env.CAM_PASS) miss.push('CAM_PASS');
-  $('secrets').textContent = miss.length ? `Missing in .env: ${miss.join(', ')}` : '';
+  cfg = r.config;
+  for (const k of ['detection', 'recording', 'alerts', 'stationary', 'storage']) cfg[k] ??= {};
+  cfg.alerts.telegram ??= {}; cfg.cameras ??= [];
+  saved = JSON.stringify(cfg);
+  const env = r.env;
+  $('secrets').textContent = env.CAM_PASS ? '' : 'CAM_PASS is not set in .env. Cameras that use ${CAM_PASS} won\'t connect.';
   $('t-env').textContent = (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID)
-    ? 'Bot token and chat ID are set in .env.'
-    : 'Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env to enable alerts (see README).';
-  render(); dirty = false; msg('', '');
-  try { const s = await (await fetch('/api/status')).json(); $('meta').textContent = `${s.info.backend} · ${s.info.model}`; } catch (e) {}
+    ? 'Telegram is connected.' : 'Telegram is not set up: add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to .env (see README).';
+  render(); changed();
 }
 
-function checks(el, selected, onChange) {
+// ---------- small bindings ----------
+function chips(el, selected, onChange, list = CLASSES) {
   const set = new Set(selected || []);
   el.innerHTML = '';
-  for (const c of classes) {
-    const l = document.createElement('label');
-    l.className = set.has(c) ? 'on' : '';
-    l.innerHTML = `<input type="checkbox" ${set.has(c) ? 'checked' : ''}> ${esc(c)}`;
-    l.querySelector('input').onchange = (e) => {
-      e.target.checked ? set.add(c) : set.delete(c);
-      l.className = e.target.checked ? 'on' : '';
-      onChange([...set]); markDirty();
-    };
-    el.appendChild(l);
+  for (const c of list) {
+    const b = document.createElement('span');
+    b.className = 'chip' + (set.has(c) ? ' on' : '');
+    b.innerHTML = clsIcon(c, 13) + cap(c);
+    b.onclick = () => { set.has(c) ? set.delete(c) : set.add(c); b.classList.toggle('on'); onChange([...set]); changed(); };
+    el.appendChild(b);
   }
 }
-
-function bindNum(id, obj, key, def) {
-  const el = $(id); el.value = obj[key] ?? def;
-  el.oninput = () => { obj[key] = Number(el.value); markDirty(); };
-}
-function bindSel(id, obj, key, def) {
-  const el = $(id); el.value = obj[key] ?? def;
-  el.onchange = () => { obj[key] = el.value; markDirty(); };
-}
-function bindChk(id, obj, key, def) {
-  const el = $(id); el.checked = obj[key] ?? def;
-  el.onchange = () => { obj[key] = el.checked; markDirty(); };
-}
+function num(id, obj, key, def) { const el = $(id); el.value = obj[key] ?? def; el.oninput = () => { obj[key] = Number(el.value); changed(); }; }
+function sel(id, obj, key, def) { const el = $(id); el.value = obj[key] ?? def; el.onchange = () => { obj[key] = el.value; changed(); }; }
+function sw(el, obj, key, def) { el.checked = obj[key] ?? def; el.onchange = () => { obj[key] = el.checked; changed(); }; }
+function switchHtml(label) { return `<label class="switch"><input type="checkbox"><i></i>${label ? `<span>${label}</span>` : ''}</label>`; }
 
 function render() {
-  const d = cfg.detection, r = cfg.recording, t = cfg.alerts.telegram;
-  bindSel('d-model', d, 'model', 'yolo11n');
-  bindSel('d-backend', d, 'backend', 'auto');
-  const conf = $('d-conf'); conf.value = d.confidence ?? 0.45; $('d-conf-v').textContent = conf.value;
-  conf.oninput = () => { d.confidence = Number(conf.value); $('d-conf-v').textContent = conf.value; markDirty(); };
-  bindNum('d-fps', d, 'fps', 4);
-  checks($('d-classes'), d.classes ?? ['person', 'car', 'cat', 'dog'], v => d.classes = v);
-  bindChk('r-enabled', r, 'enabled', true);
-  bindNum('r-clip', r, 'clip_seconds', 30);
-  bindNum('r-cool', r, 'cooldown_seconds', 10);
-  checks($('r-classes'), r.trigger_classes ?? ['person'], v => r.trigger_classes = v);
-  bindChk('t-enabled', t, 'enabled', true);
-  bindNum('t-cool', t, 'cooldown_seconds', 60);
-  checks($('t-classes'), t.classes ?? ['person'], v => t.classes = v);
-  const st = cfg.stationary;
-  bindChk('s-enabled', st, 'enabled', true);
-  bindNum('s-sec', st, 'seconds', 20);
-  checks($('s-classes'), st.classes ?? [], v => st.classes = v);
-  bindNum('st-gb', cfg.storage, 'max_gb', 50);
-  bindNum('st-days', cfg.storage, 'max_days', 14);
-  renderCams();
-  loadUsage();
+  const d = cfg.detection, r = cfg.recording, t = cfg.alerts.telegram, s = cfg.stationary;
+  chips($('d-classes'), d.classes ?? ['person', 'car', 'cat', 'dog'], v => d.classes = v);
+  const sens = $('d-sens'), conf = d.confidence ?? 0.45;
+  const pick = () => sens.querySelectorAll('button').forEach(b =>
+    b.classList.toggle('on', Math.abs(Number(b.dataset.v) - (d.confidence ?? 0.45)) < 0.06));
+  sens.querySelectorAll('button').forEach(b => b.onclick = () => { d.confidence = Number(b.dataset.v); pick(); changed(); });
+  pick();
+  chips($('r-classes'), r.trigger_classes ?? ['person'], v => r.trigger_classes = v);
+  chips($('t-classes'), t.classes ?? ['person'], v => t.classes = v);
+  sw($('s-enabled'), s, 'enabled', true);
+  num('st-gb', cfg.storage, 'max_gb', 50); num('st-days', cfg.storage, 'max_days', 14);
+  // advanced
+  sel('d-model', d, 'model', 'yolo11n'); sel('d-backend', d, 'backend', 'auto');
+  num('d-fps', d, 'fps', 4); num('r-clip', r, 'clip_seconds', 30); num('r-cool', r, 'cooldown_seconds', 10);
+  num('t-cool', t, 'cooldown_seconds', 60); num('s-sec', s, 'seconds', 20);
+  sw($('t-enabled'), t, 'enabled', true); sw($('r-enabled'), r, 'enabled', true);
+  renderCams(); loadUsage();
 }
 
-function gb(b) { return b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : Math.round(b / 1e6) + ' MB'; }
+// ---------- cameras ----------
+function renderCams() {
+  const box = $('cams'); box.innerHTML = '';
+  if (!cfg.cameras.length) box.innerHTML = '<div class="empty">No cameras yet.</div>';
+  cfg.cameras.forEach((c, i) => {
+    const row = document.createElement('div');
+    row.className = 'camrow';
+    row.innerHTML = `${switchHtml()}
+      <div class="info"><div class="t"></div><div class="s"></div></div>
+      <button class="btn sm ghost" data-a="zones">${icon('shapes', 13)} Zones${c.zones?.length ? ' · ' + c.zones.length : ''}</button>
+      <button class="btn sm" data-a="edit">${openCam === c.id ? 'Done' : 'Edit'}</button>`;
+    row.querySelector('.t').textContent = c.name || c.id;
+    row.querySelector('.s').textContent = host(c.main_url) + (c.enabled === false ? ' · off' : '') +
+      (c.record === false ? ' · no recording' : '') + (c.alert === false ? ' · no alerts' : '');
+    sw(row.querySelector('input'), c, 'enabled', true);
+    row.querySelector('input').addEventListener('change', renderCams);
+    const toggle = () => { openCam = openCam === c.id ? null : c.id; renderCams(); };
+    row.querySelector('.info').onclick = toggle;
+    row.querySelector('[data-a=edit]').onclick = toggle;
+    row.querySelector('[data-a=zones]').onclick = () => openZones(c);
+    box.appendChild(row);
+    if (openCam === c.id) box.appendChild(camDetail(c, i));
+  });
+}
+
+function camDetail(c, i) {
+  const el = document.createElement('div');
+  el.className = 'camdetail';
+  el.innerHTML = `
+    <div class="row"><div class="lbl">Name</div><div class="ctl"><input type="text" data-k="name"></div></div>
+    <div class="row"><div class="lbl">Main stream <span class="hint">(recorded)</span></div><div class="ctl row" style="gap:8px;flex-wrap:nowrap">
+      <input type="text" data-k="main_url"><button class="btn sm" data-test="main_url">Test</button></div></div>
+    <div class="row"><div class="lbl">Sub stream <span class="hint">(live + detection)</span></div><div class="ctl row" style="gap:8px;flex-wrap:nowrap">
+      <input type="text" data-k="sub_url"><button class="btn sm" data-test="sub_url">Test</button></div></div>
+    <div class="row"><div class="lbl"></div><div class="ctl hint" data-status>Use <code>\${CAM_USER}</code> and <code>\${CAM_PASS}</code> so the password stays in .env.</div></div>
+    <div class="row"><div class="lbl">On this camera</div><div class="ctl row" style="gap:18px">
+      <span data-sw="record"></span><span data-sw="alert"></span></div></div>
+    <div class="row"><div class="lbl">Only detect <span class="hint">(optional)</span></div><div class="ctl chips" data-chips></div></div>
+    <div class="row"><div class="lbl"></div><div class="ctl"><button class="btn sm danger" data-a="del">Remove camera</button></div></div>`;
+  el.querySelectorAll('[data-k]').forEach(inp => {
+    inp.value = c[inp.dataset.k] ?? '';
+    inp.oninput = () => { c[inp.dataset.k] = inp.value; changed(); };
+  });
+  for (const [k, label] of [['record', 'Record'], ['alert', 'Telegram alerts']]) {
+    const span = el.querySelector(`[data-sw=${k}]`); span.innerHTML = switchHtml(label);
+    sw(span.querySelector('input'), c, k, true);
+  }
+  chips(el.querySelector('[data-chips]'), c.classes || [], v => c.classes = v);
+  el.querySelector('[data-a=del]').onclick = () => {
+    if (confirm(`Remove "${c.name}"? Its recordings stay on disk.`)) { cfg.cameras.splice(i, 1); openCam = null; renderCams(); changed(); }
+  };
+  el.querySelectorAll('[data-test]').forEach(b => b.onclick = async () => {
+    const f = b.dataset.test, st = el.querySelector('[data-status]');
+    st.className = 'ctl hint'; st.textContent = 'Testing…'; b.disabled = true;
+    try {
+      const r = await (await fetch('/api/test-camera', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: c[f] || '', id: c.id, field: f }) })).json();
+      st.className = 'ctl ' + (r.ok ? 'status-ok' : 'status-bad');
+      st.textContent = r.ok ? `${f === 'main_url' ? 'Main' : 'Sub'} stream OK · ${r.width}×${r.height}` : 'No video. Check the address, user and password.';
+    } catch (e) { st.className = 'ctl status-bad'; st.textContent = 'Test failed'; }
+    b.disabled = false;
+  });
+  return el;
+}
+
+$('add-cam').onclick = () => {
+  const name = prompt('Camera name', `Camera ${cfg.cameras.length + 1}`);
+  if (!name) return;
+  const ip = prompt('Camera IP address', '192.168.');
+  if (!ip) return;
+  const brand = (prompt('Brand: tapo, reolink, hikvision, dahua (or leave empty for Tapo)', 'tapo') || 'tapo').toLowerCase();
+  const [m, s] = BRANDS[brand] || BRANDS.tapo;
+  let id = slug(name) || `cam${cfg.cameras.length + 1}`;
+  while (cfg.cameras.some(c => c.id === id)) id += '-2';
+  const base = `rtsp://\${CAM_USER}:\${CAM_PASS}@${ip.trim()}:554`;
+  cfg.cameras.push({ id, name, main_url: base + m, sub_url: base + s, enabled: true, record: true, alert: true, zones: [] });
+  openCam = id; renderCams(); changed();
+};
+
+// ---------- storage ----------
+const gb = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.round(b / 1e6) + ' MB';
 function showUsage(u) {
-  $('usage').innerHTML = [
-    ['Recordings', `${gb(u.recordings_bytes)} · ${u.recordings_count} clips`],
-    ['Snapshots', `${gb(u.snapshots_bytes)} · ${u.snapshots_count}`],
-    ['Total', gb(u.used_bytes) + (u.max_gb ? ` of ${u.max_gb} GB` : '')],
-    ['Disk free', gb(u.disk_free_bytes)],
-  ].map(([k, v]) => `<div class="stat"><span>${k}</span><b style="font-size:14px">${v}</b></div>`).join('');
+  $('usage-text').innerHTML = `<b>${gb(u.used_bytes)}</b> <span class="hint">used · ${u.recordings_count} clips (${gb(u.recordings_bytes)}), ${u.snapshots_count} snapshots (${gb(u.snapshots_bytes)})</span>`;
+  $('usage-free').textContent = `${gb(u.disk_free_bytes)} free on disk`;
   $('usage-bar').style.width = u.max_gb ? Math.min(100, u.used_bytes / (u.max_gb * 1e9) * 100) + '%' : '0';
 }
 async function loadUsage() { try { showUsage(await (await fetch('/api/storage?fresh=1')).json()); } catch (e) {} }
 $('cleanup').onclick = async () => {
   $('cleanup').disabled = true;
   const r = await (await fetch('/api/storage/cleanup', { method: 'POST' })).json();
-  showUsage(r.usage); msg(`Cleanup removed ${r.deleted} file(s). Uses the saved limits.`, 'ok');
+  showUsage(r.usage); toast(`Cleanup removed ${r.deleted} file(s)`, 'ok');
   $('cleanup').disabled = false;
 };
 
-function renderCams() {
-  const box = $('cams'); box.innerHTML = '';
-  if (!cfg.cameras.length) box.innerHTML = '<div class="empty">No cameras yet.</div>';
-  cfg.cameras.forEach((c, i) => {
-    const el = document.createElement('div');
-    el.className = 'camcard';
-    const nz = (c.zones || []).length;
-    el.innerHTML = `
-      <div class="row">
-        <label class="toggle"><input type="checkbox" data-k="enabled"> On</label>
-        <input type="text" data-k="name" placeholder="Name" style="max-width:220px">
-        <span class="status">id: <code>${esc(c.id)}</code></span>
-        <span style="margin-left:auto"></span>
-        <button class="btn small" data-a="zones">Zones (${nz})</button>
-        <button class="btn small danger" data-a="del">Remove</button>
-      </div>
-      <div class="grid2">
-        <span class="status">Main stream</span>
-        <div class="row"><input type="text" data-k="main_url" style="flex:1"><button class="btn small" data-a="test" data-f="main_url">Test</button><span class="status" data-s="main_url"></span></div>
-        <span class="status">Sub stream</span>
-        <div class="row"><input type="text" data-k="sub_url" style="flex:1"><button class="btn small" data-a="test" data-f="sub_url">Test</button><span class="status" data-s="sub_url"></span></div>
-      </div>
-      <div class="row">
-        <label class="toggle"><input type="checkbox" data-k="record"> Record</label>
-        <label class="toggle"><input type="checkbox" data-k="alert"> Telegram alerts</label>
-      </div>
-      <div class="field-label" style="margin-top:10px">Objects for this camera <span class="hint">(none ticked = use global Detection list)</span></div>
-      <div class="checks" data-c="classes"></div>`;
-    el.querySelectorAll('[data-k]').forEach(inp => {
-      const k = inp.dataset.k;
-      if (inp.type === 'checkbox') { inp.checked = c[k] ?? true; inp.onchange = () => { c[k] = inp.checked; markDirty(); }; }
-      else { inp.value = c[k] ?? ''; inp.oninput = () => { c[k] = inp.value; markDirty(); }; }
-    });
-    el.querySelector('[data-a=del]').onclick = () => {
-      if (confirm(`Remove camera "${c.name}"? Recordings stay on disk.`)) { cfg.cameras.splice(i, 1); renderCams(); markDirty(); }
-    };
-    el.querySelector('[data-a=zones]').onclick = () => openZones(c);
-    checks(el.querySelector('[data-c=classes]'), c.classes || [], v => c.classes = v);
-    el.querySelectorAll('[data-a=test]').forEach(b => b.onclick = async () => {
-      const f = b.dataset.f, s = el.querySelector(`[data-s=${f}]`);
-      s.className = 'status'; s.textContent = 'Testing…'; b.disabled = true;
-      try {
-        const r = await (await fetch('/api/test-camera', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: c[f] || '', id: c.id, field: f }) })).json();
-        s.className = 'status ' + (r.ok ? 'ok' : 'bad');
-        s.textContent = r.ok ? `✓ ${r.width}×${r.height}` : '✗ No video';
-      } catch (e) { s.className = 'status bad'; s.textContent = '✗ Error'; }
-      b.disabled = false;
-    });
-    box.appendChild(el);
-  });
-}
-
-$('add-cam').onclick = () => {
-  const name = prompt('Camera name', `Camera ${cfg.cameras.length + 1}`);
-  if (!name) return;
-  let id = slug(name) || `cam${cfg.cameras.length + 1}`;
-  while (cfg.cameras.some(c => c.id === id)) id += '-2';
-  const ip = prompt('Camera IP address (optional, fills in a Tapo-style URL)', '');
-  const base = ip ? `rtsp://\${CAM_USER}:\${CAM_PASS}@${ip}:554` : 'rtsp://${CAM_USER}:${CAM_PASS}@';
-  cfg.cameras.push({ id, name, main_url: ip ? `${base}/stream1` : base, sub_url: ip ? `${base}/stream2` : '',
-                     enabled: true, record: true, alert: true, zones: [] });
-  renderCams(); markDirty();
-};
-
+// ---------- save ----------
 $('save').onclick = async () => {
-  msg('Saving and restarting cameras…', ''); $('save').disabled = true;
+  msg('Saving…', ''); $('save').disabled = true;
   try {
     const res = await fetch('/api/config', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cfg) });
     const body = await res.json();
     if (!res.ok) throw new Error(body.detail || res.statusText);
-    await load(); msg('Saved and applied ✓', 'ok');
+    await load(); toast('Saved', 'ok');
   } catch (e) { msg(String(e.message || e), 'bad'); }
   $('save').disabled = false;
 };
-$('reset').onclick = () => load();
-window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+$('reset').onclick = () => { openCam = null; load(); };
+window.addEventListener('beforeunload', (e) => { if (JSON.stringify(cfg) !== saved) { e.preventDefault(); e.returnValue = ''; } });
 
-// ---------- Zone editor ----------
+// ---------- zone editor ----------
 let zcam = null, drawing = null;
 const canvas = $('z-canvas'), ctx = canvas.getContext('2d'), zimg = $('z-img');
 
@@ -183,13 +193,12 @@ function openZones(cam) {
   $('z-title').textContent = `Zones · ${cam.name}`;
   $('zmodal').classList.remove('hidden');
   zimg.onload = () => { sizeCanvas(); drawZones(); };
-  zimg.onerror = () => { zimg.alt = 'No live image (save the camera first, then reopen).'; sizeCanvas(); drawZones(); };
+  zimg.onerror = () => { zimg.alt = 'No live image yet. Save the camera first.'; sizeCanvas(); drawZones(); };
   zimg.src = `/api/snapshot/${encodeURIComponent(cam.id)}?raw=1&t=${Date.now()}`;
   zbuttons(); zlist();
 }
 function sizeCanvas() { const r = zimg.getBoundingClientRect(); canvas.width = r.width || 960; canvas.height = r.height || 540; }
 window.addEventListener('resize', () => { if (zcam) { sizeCanvas(); drawZones(); } });
-
 function drawPoly(pts, color, closed) {
   if (!pts.length) return;
   const W = canvas.width, H = canvas.height;
@@ -202,8 +211,7 @@ function drawPoly(pts, color, closed) {
 function drawZones() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   zcam.zones.forEach((z, i) => {
-    const col = ZCOLORS[i % ZCOLORS.length];
-    drawPoly(z.points, col, true);
+    drawPoly(z.points, ZCOLORS[i % ZCOLORS.length], true);
     const [x, y] = z.points[0];
     ctx.fillStyle = '#fff'; ctx.font = '13px -apple-system, sans-serif';
     ctx.fillText(z.name, x * canvas.width + 6, y * canvas.height + 16);
@@ -220,7 +228,7 @@ canvas.onclick = (e) => {
 };
 function finishZone() {
   if (!drawing || drawing.points.length < 3) return;
-  zcam.zones.push(drawing); drawing = null; markDirty(); zbuttons(); zlist(); drawZones();
+  zcam.zones.push(drawing); drawing = null; changed(); zbuttons(); zlist(); drawZones();
 }
 function zbuttons() {
   $('z-new').disabled = !!drawing;
@@ -235,18 +243,17 @@ $('z-new').onclick = () => {
 $('z-finish').onclick = finishZone;
 $('z-undo').onclick = () => { drawing.points.pop(); zbuttons(); drawZones(); };
 $('z-close').onclick = () => { drawing = null; $('zmodal').classList.add('hidden'); renderCams(); };
-
 function zlist() {
   const box = $('z-list'); box.innerHTML = '';
-  if (!zcam.zones.length) box.innerHTML = '<p class="hint">No zones. Without zones, the whole frame is watched.</p>';
+  if (!zcam.zones.length) box.innerHTML = '<p class="hint">No zones yet. Without zones, the whole picture is watched.</p>';
   zcam.zones.forEach((z, i) => {
     const row = document.createElement('div'); row.className = 'zrow';
     row.innerHTML = `<span class="swatch" style="background:${ZCOLORS[i % ZCOLORS.length]}"></span>
-      <input type="text" value="${esc(z.name)}"><div class="checks"></div>
-      <button class="btn small danger" style="margin-left:auto">Delete</button>`;
-    row.querySelector('input').oninput = (e) => { z.name = e.target.value; markDirty(); drawZones(); };
-    checks(row.querySelector('.checks'), z.classes?.length ? z.classes : [], v => z.classes = v);
-    row.querySelector('button').onclick = () => { zcam.zones.splice(i, 1); markDirty(); zlist(); drawZones(); };
+      <input type="text" value="${esc(z.name)}"><div class="chips"></div>
+      <button class="btn sm ghost danger" style="margin-left:auto">Delete</button>`;
+    row.querySelector('input').oninput = (e) => { z.name = e.target.value; changed(); drawZones(); };
+    chips(row.querySelector('.chips'), z.classes || [], v => z.classes = v);
+    row.querySelector('button').onclick = () => { zcam.zones.splice(i, 1); changed(); zlist(); drawZones(); };
     box.appendChild(row);
   });
 }

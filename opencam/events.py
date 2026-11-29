@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
 CREATE INDEX IF NOT EXISTS idx_events_cam ON events(camera, ts);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
 
@@ -74,8 +75,22 @@ class EventStore:
         with self._lock:
             return [dict(r) for r in self.db.execute(sql, args)]
 
+    def reset_counters(self) -> float:
+        """Counters start from now. Events, snapshots and recordings are kept."""
+        ts = time.time()
+        with self._lock:
+            self.db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('counters_reset', ?)", (str(ts),))
+            self.db.commit()
+        return ts
+
+    def counters_reset_ts(self) -> float:
+        with self._lock:
+            r = self.db.execute("SELECT value FROM meta WHERE key='counters_reset'").fetchone()
+        return float(r[0]) if r else 0.0
+
     def stats(self, since: float) -> dict:
-        """Counts per camera/class and per hour since `since`."""
+        """Counts per camera/class and per hour since `since` (or the last counter reset)."""
+        since = max(since, self.counters_reset_ts())
         with self._lock:
             rows = self.db.execute(
                 "SELECT camera, cls, COUNT(*) n FROM events WHERE ts>=? GROUP BY camera, cls",
