@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from . import config as cfgmod
 from .manager import Manager
 from .weather import Weather
+from .netstats import NetStats
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -79,6 +80,7 @@ def create_app(mgr: Manager) -> FastAPI:
     app = FastAPI(title="OpenCam")
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     weather = Weather()
+    net = NetStats()
 
     @app.get("/", response_class=HTMLResponse)
     def index():
@@ -173,6 +175,10 @@ def create_app(mgr: Manager) -> FastAPI:
             raise HTTPException(502, f"Weather unavailable: {type(e).__name__}")
         return {"configured": True, "name": w.get("name", ""), "units": w.get("units", "celsius"),
                 "data": data}
+
+    @app.get("/api/network")
+    def network():
+        return net.snapshot()
 
     @app.get("/api/geocode")
     async def geocode(q: str):

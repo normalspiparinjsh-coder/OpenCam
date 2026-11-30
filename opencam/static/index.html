@@ -28,21 +28,28 @@
 
 <!-- Live -->
 <div class="view" id="tab-live">
+ <div class="live-wrap">
+ <div class="live-main">
   <div class="strip">
     <span>Today</span>
     <span id="today"></span>
     <svg class="spark" id="spark" viewBox="0 0 150 22" preserveAspectRatio="none"></svg>
     <span class="grow"></span>
-    <button class="wx-mini hidden" id="wx"></button>
-    <span class="sep"></span>
     <button class="iconbtn" id="v-hq" title="High quality preview (main stream, uses more CPU)"></button>
     <button class="iconbtn" id="v-boxes" title="Show detection boxes"></button>
     <button class="iconbtn" id="v-zones" title="Show zones"></button>
     <span class="sep"></span>
+    <button class="iconbtn" id="v-widgets" title="Show / hide widgets"></button>
     <button class="iconbtn" id="tvmode" title="Full screen (good for a TV)"></button>
     <button class="iconbtn" id="reset" title="Reset today's counters (keeps recordings and snapshots)"></button>
   </div>
   <div id="stage"><div class="grid" id="grid"></div></div>
+ </div>
+ <aside class="widgets" id="widgets">
+   <div class="widget wx" id="w-weather"></div>
+   <div class="widget net" id="w-net"></div>
+ </aside>
+ </div>
 </div>
 
 <!-- Events -->
@@ -115,7 +122,14 @@ $('v-hq').innerHTML = icon('tv', 16) + 'HD';
 $('tvmode').innerHTML = icon('maximize', 16);
 $('tvmode').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
 themeButton($('theme-btn'));
-loadWeather($('wx')); setInterval(() => loadWeather($('wx')), 10 * 60000);
+// widgets panel
+const wPref = localStorage.getItem('opencam.widgets');
+let widgetsOn = wPref === null ? true : wPref === '1';
+$('v-widgets').innerHTML = icon('panel-right', 16);
+function paintWidgets() { $('widgets').classList.toggle('hidden', !widgetsOn); $('v-widgets').classList.toggle('on', widgetsOn); fit(); }
+$('v-widgets').onclick = () => { widgetsOn = !widgetsOn; localStorage.setItem('opencam.widgets', widgetsOn ? '1' : '0'); paintWidgets(); };
+renderWeather($('w-weather')); setInterval(() => renderWeather($('w-weather')), 10 * 60000);
+setInterval(() => { if (widgetsOn && !document.hidden) renderNetwork($('w-net'), cams.filter(c => c.online).length); }, 2000);
 
 // ---------- Home / Away ----------
 const modeBtns = document.querySelectorAll('#mode [data-mode]');
@@ -412,7 +426,7 @@ async function loadRecs() {
 
 const h = location.hash.slice(1);
 if (h === 'recordings' || h === 'recs') tab('recs'); else if (h === 'events') tab('events');
-refresh(); loadStats(); loadStorage();
+paintWidgets(); refresh(); loadStats(); loadStorage();
 setInterval(refresh, 1000);
 setInterval(loadStats, 15000);
 setInterval(loadStorage, 30000);

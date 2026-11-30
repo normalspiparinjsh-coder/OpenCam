@@ -13,3 +13,4 @@ numpy<2; platform_system == "Darwin" and platform_machine == "x86_64"
 openvino; platform_machine == "x86_64"
 # Apple Silicon: CoreML export
 coremltools; platform_system == "Darwin" and platform_machine == "arm64"
+psutil
