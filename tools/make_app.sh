@@ -22,6 +22,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+  <key>NSLocalNetworkUsageDescription</key><string>OpenCam connects to your IP cameras on your home network.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
 </dict></plist>
 PLIST
@@ -33,6 +34,8 @@ export PYTHONUNBUFFERED=1
 exec "$ROOT/.venv/bin/python" -m opencam.desktop "\$@"
 LAUNCH
 chmod +x "$APP/Contents/MacOS/OpenCam"
+# Ad-hoc signature so macOS can attribute privacy permissions (Local Network, Desktop) to the app.
+codesign --force --deep -s - "$APP" >/dev/null 2>&1 || true
 rm -rf /Applications/OpenCam.app
 cp -R "$APP" /Applications/OpenCam.app
 touch /Applications/OpenCam.app
