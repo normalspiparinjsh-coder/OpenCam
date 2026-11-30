@@ -137,6 +137,13 @@ def create_app(mgr: Manager) -> FastAPI:
         tv._x("UPDATE channels SET status=?, reason=?, checked_at=? WHERE id=?", (status, reason, __import__("time").time(), cid))
         return {"status": status, "reason": reason}
 
+    @app.get("/api/tv/channel/{cid}")
+    def tv_channel(cid: str):
+        ch = tv.get(cid)
+        if not ch:
+            raise HTTPException(404)
+        return tv._public(ch)
+
     @app.get("/api/tv/play/{cid}")
     def tv_play(cid: str):
         ch = tv.get(cid)

@@ -278,12 +278,29 @@ function renderNowPlaying(el) {
     <div class="np-state"><span class="dot ${ch._playing ? 'on' : ''}"></span>${ch._playing ? 'Live' : (ch._error ? esc(ch._error) : 'Connecting…')}</div>`;
 }
 
+// ---------- shared TV state: the TV page and the mini player mirror each other ----------
+const TVSTATE = {
+  get() { try { return Object.assign({ id: localStorage.getItem('opencam.tv.last'), muted: false, paused: false, volume: 1 },
+    JSON.parse(localStorage.getItem('opencam.tv.state') || '{}')); } catch (e) { return { muted: false, paused: false, volume: 1 }; } },
+  set(patch) { const s = { ...this.get(), ...patch }; localStorage.setItem('opencam.tv.state', JSON.stringify(s)); if (patch.id) localStorage.setItem('opencam.tv.last', patch.id); },
+  bind(v) {  // keep state in sync with a <video>; user actions only (not autoplay fallbacks)
+    v.addEventListener('volumechange', () => { if (!v._autoMuted) TVSTATE.set({ muted: v.muted, volume: v.volume }); });
+  },
+  // Start with the saved sound setting; if the browser blocks sound, play muted and offer one tap.
+  start(v, onBlocked) {
+    const st = this.get();
+    v.volume = st.volume ?? 1; v.muted = !!st.muted;
+    if (st.paused) return Promise.resolve();
+    return v.play().catch(() => { v._autoMuted = true; v.muted = true; return v.play().then(() => onBlocked && onBlocked()).catch(() => onBlocked && onBlocked(true)); });
+  },
+};
+
 // ---------- TV mini player (for the live cameras page) ----------
 // Plays the last TV channel muted; arrows switch through favourites (or working channels).
 async function renderTVMini(el) {
   el.className = 'widget tvmini';
   el.innerHTML = `<div class="w-title">${icon('tv', 13)} TV<a class="tvm-open" href="/tv" title="Open TV">Open ›</a></div>
-    <div class="tvm-screen"><video playsinline muted></video><div class="tvm-msg">Loading…</div></div>
+    <div class="tvm-screen"><video playsinline></video><div class="tvm-msg">Loading…</div><button class="tvm-sound hidden">${icon('volume-2', 13)} Tap for sound</button></div>
     <div class="tvm-bar"><button data-k="prev" title="Previous channel">${icon('skip-back', 15)}</button>
       <button data-k="play" title="Play / pause">${icon('pause', 15)}</button>
       <button data-k="next" title="Next channel">${icon('skip-forward', 15)}</button>
@@ -298,15 +315,24 @@ async function renderTVMini(el) {
     if (!list.length) list = (await (await fetch('/api/tv/channels?status=ok&limit=40')).json()).channels;
   } catch (e) {}
   if (!list.length) { msg.innerHTML = 'No channels yet. <a href="/tv">Open TV</a>'; return; }
-  const last = localStorage.getItem('opencam.tv.last');
-  idx = Math.max(0, list.findIndex(c => c.id === last));
+  // Mirror the TV page: same channel even if it's not in favourites.
+  const last = TVSTATE.get().id;
+  idx = list.findIndex(c => c.id === last);
+  if (idx < 0 && last) {
+    try { const r = await fetch(`/api/tv/channel/${last}`); if (r.ok) { list.unshift(await r.json()); idx = 0; } } catch (e) {}
+  }
+  idx = Math.max(0, idx);
+  TVSTATE.bind(v);
+  const soundBtn = el.querySelector('.tvm-sound');
+  soundBtn.onclick = (e) => { e.stopPropagation(); v._autoMuted = false; v.muted = false; v.play().catch(() => {}); soundBtn.classList.add('hidden'); };
+  const blocked = (fully) => { soundBtn.classList.remove('hidden'); if (fully) soundBtn.innerHTML = `${icon('play', 13)} Tap to play`; };
   const paint = () => {
     B('play').innerHTML = icon(v.paused ? 'play' : 'pause', 15);
     B('mute').innerHTML = icon(v.muted ? 'volume-x' : 'volume-2', 15);
   };
   async function load(ch) {
     name.textContent = ch.custom_name || ch.name; msg.textContent = 'Tuning in…'; msg.style.display = '';
-    localStorage.setItem('opencam.tv.last', ch.id);
+    TVSTATE.set({ id: ch.id });
     if (hlsM) { hlsM.destroy(); hlsM = null; }
     const src = await (await fetch(`/api/tv/play/${ch.id}`)).json();
     const urls = src.needs_relay ? [src.relay] : [src.direct, src.relay];
@@ -316,16 +342,16 @@ async function renderTVMini(el) {
       if (window.Hls && Hls.isSupported()) {
         hlsM = new Hls({ manifestLoadingTimeOut: 8000, capLevelToPlayerSize: true });
         hlsM.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) attempt(k + 1); });
-        hlsM.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => {}));
+        hlsM.on(Hls.Events.MANIFEST_PARSED, () => TVSTATE.start(v, blocked));
         hlsM.loadSource(urls[k]); hlsM.attachMedia(v);
-      } else { v.src = urls[k]; v.onerror = () => attempt(k + 1); v.play().catch(() => {}); }
+      } else { v.src = urls[k]; v.onerror = () => attempt(k + 1); TVSTATE.start(v, blocked); }
     };
     attempt(0);
   }
   v.onplaying = () => { msg.style.display = 'none'; paint(); };
   v.onpause = paint; v.onvolumechange = paint;
-  B('play').onclick = () => v.paused ? v.play().catch(() => {}) : v.pause();
-  B('mute').onclick = () => { v.muted = !v.muted; v.play().catch(() => {}); };
+  B('play').onclick = () => { const p = !v.paused; TVSTATE.set({ paused: p }); p ? v.pause() : v.play().catch(() => {}); };
+  B('mute').onclick = () => { v._autoMuted = false; v.muted = !v.muted; soundBtn.classList.add('hidden'); v.play().catch(() => {}); };
   B('prev').onclick = () => { idx = (idx - 1 + list.length) % list.length; load(list[idx]); };
   B('next').onclick = () => { idx = (idx + 1) % list.length; load(list[idx]); };
   el.querySelector('.tvm-screen').ondblclick = () => location.href = '/tv';

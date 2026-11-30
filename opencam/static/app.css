@@ -472,3 +472,5 @@ textarea:focus { outline:none; border-color:var(--accent); }
 .tvm-bar button { width:30px; height:30px; border-radius:50%; border:0; background:none; color:var(--text); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
 .tvm-bar button:hover { background:var(--panel2); }
 .tvm-name { flex:1; min-width:0; font-size:12px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0 6px; }
+.tvm-sound { position:absolute; right:8px; bottom:8px; display:inline-flex; align-items:center; gap:5px; border:0; border-radius:999px; padding:4px 10px; font:inherit; font-size:11px; color:#fff; background:rgba(20,20,22,.7); backdrop-filter:blur(10px); cursor:pointer; }
+.tvm-sound:hover { background:var(--accent); color:#000; }

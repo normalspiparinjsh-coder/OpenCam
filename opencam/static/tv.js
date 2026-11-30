@@ -50,10 +50,14 @@ async function loadRails() {
     return loadRails();
   }
   if (!current) {
-    const last = localStorage.getItem('opencam.tv.last');
+    const last = TVSTATE.get().id;
     const all = rails.flatMap(r => r.channels.map(ch => [ch, r]));
-    const hit = all.find(([ch]) => ch.id === last) || all.find(([ch]) => ch.status === 'ok') || all[0];
-    if (hit) play(hit[0], hit[1], { quiet: true });
+    let hit = all.find(([ch]) => ch.id === last);
+    if (!hit && last) {  // the mini player may have tuned to a channel outside the rails
+      try { const ch = await api(`/api/tv/channel/${last}`); hit = [ch, { channels: [ch] }]; } catch (e) {}
+    }
+    hit = hit || all.find(([ch]) => ch.status === 'ok') || all[0];
+    if (hit) play(hit[0], hit[1], { quiet: true, resume: true });
     else $('msg').innerHTML = `${icon('tv', 34)}<div>No working channels yet.</div><small>Open Channels to browse, or wait for the link check to finish.</small>`;
   }
 }
@@ -93,11 +97,11 @@ function osd(ch, ms = 4000) {
   o.classList.remove('hide');
   clearTimeout(o._t); o._t = setTimeout(() => o.classList.add('hide'), ms);
 }
-async function play(ch, rail, { quiet = false } = {}) {
-  backToTV(); userPaused = false;
+async function play(ch, rail, { quiet = false, resume = false } = {}) {
+  backToTV(); userPaused = resume ? !!TVSTATE.get().paused : false;
   current = { ...ch, _playing: false, _error: null }; currentRail = rail;
   NOW_PLAYING = current; renderNowPlaying(); paintCtrl();
-  localStorage.setItem('opencam.tv.last', ch.id);
+  TVSTATE.set(resume ? { id: ch.id } : { id: ch.id, paused: false });
   document.querySelectorAll('.ch.playing').forEach(e => e.classList.remove('playing'));
   document.querySelectorAll(`.ch[data-id="${ch.id}"]`).forEach(e => e.classList.add('playing'));
   $('backdrop').style.backgroundImage = ch.logo ? `url("${ch.logo}")` : 'none';
@@ -112,12 +116,11 @@ async function play(ch, rail, { quiet = false } = {}) {
 let userPaused = false;
 function startVideo() {
   const v = $('video');
-  return v.play().catch(() => {
-    v.muted = true;
-    return v.play().then(() => tvToast('Sound is off: press M or the speaker button')).catch(() => {
-      $('msg').innerHTML = `<button class="btn primary" id="tap-play">${icon('play', 16)} Play ${esc(current ? title(current) : '')}</button>`;
-      $('tap-play').onclick = () => { $('msg').innerHTML = ''; v.muted = false; v.play().catch(() => {}); };
-    });
+  if (TVSTATE.get().paused) { userPaused = true; paintCtrl(); return Promise.resolve(); }
+  return TVSTATE.start(v, (fully) => {
+    if (!fully) return tvToast('Your browser started this muted: press M or the speaker for sound');
+    $('msg').innerHTML = `<button class="btn primary" id="tap-play">${icon('play', 16)} Play ${esc(current ? title(current) : '')}</button>`;
+    $('tap-play').onclick = () => { $('msg').innerHTML = ''; v._autoMuted = false; v.muted = false; v.play().catch(() => {}); };
   });
 }
 function tryPlay(ch, urls, k) {
@@ -165,8 +168,8 @@ function step(d) {
 // ---------- player controls ----------
 const C = (k) => $('ctrl').querySelector(`[data-c="${k}"]`);
 const V = $('video');
-const savedVol = Number(localStorage.getItem('opencam.tv.vol') ?? 1);
-V.volume = savedVol; $('vol').value = savedVol;
+V.volume = TVSTATE.get().volume ?? 1; V.muted = !!TVSTATE.get().muted; $('vol').value = V.volume;
+TVSTATE.bind(V);
 function paintCtrl() {
   C('prev').innerHTML = icon('skip-back', 18); C('next').innerHTML = icon('skip-forward', 18);
   C('play').innerHTML = icon(V.paused ? 'play' : 'pause', 20);
@@ -183,8 +186,8 @@ function tvToast(text) {
   t.textContent = text; t.style.opacity = 1;
   clearTimeout(t._t); t._t = setTimeout(() => { t.style.opacity = 0; }, 1800);
 }
-function togglePlay() { userPaused = !V.paused; V.paused ? startVideo() : V.pause(); }
-function toggleMute() { V.muted = !V.muted; if (!V.muted && V.volume === 0) V.volume = 0.5; paintCtrl(); }
+function togglePlay() { userPaused = !V.paused; TVSTATE.set({ paused: userPaused }); userPaused ? V.pause() : (V._autoMuted = false, V.play().catch(() => {})); }
+function toggleMute() { V._autoMuted = false; V.muted = !V.muted; if (!V.muted && V.volume === 0) V.volume = 0.5; paintCtrl(); }
 async function toggleFav() {
   if (!current) return;
   current.favourite = current.favourite ? 0 : 1;
@@ -208,7 +211,7 @@ C('prev').onclick = () => step(-1); C('next').onclick = () => step(1);
 C('fav').onclick = toggleFav; C('folder').onclick = addToFolder;
 C('full').onclick = () => toggleFull();
 C('pip').onclick = async () => { try { document.pictureInPictureElement ? await document.exitPictureInPicture() : await V.requestPictureInPicture(); } catch (e) { tvToast('Picture in picture is not available here'); } };
-$('vol').oninput = () => { V.volume = Number($('vol').value); V.muted = V.volume === 0; localStorage.setItem('opencam.tv.vol', V.volume); paintCtrl(); };
+$('vol').oninput = () => { V.volume = Number($('vol').value); V.muted = V.volume === 0; V._autoMuted = false; paintCtrl(); };
 V.addEventListener('play', paintCtrl); V.addEventListener('pause', paintCtrl); V.addEventListener('volumechange', paintCtrl);
 // Controls fade out after 3 s without mouse movement, like Apple TV.
 let idleT;
