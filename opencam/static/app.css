@@ -460,3 +460,15 @@ textarea:focus { outline:none; border-color:var(--accent); }
 .toast-tv { position:absolute; top:20px; left:50%; transform:translateX(-50%); padding:8px 14px; border-radius:999px; font-size:13px;
   background:rgba(20,20,22,.7); backdrop-filter:blur(20px); color:#fff; z-index:4; transition:opacity .3s; }
 .player .osd { bottom:84px; }
+
+/* TV mini player widget */
+.tvmini { padding:12px; }
+.tvmini .w-title { justify-content:flex-start; }
+.tvm-open { margin-left:auto; font-size:12px; font-weight:500; }
+.tvm-screen { position:relative; margin-top:10px; border-radius:12px; overflow:hidden; background:#000; aspect-ratio:16/9; }
+.tvm-screen video { width:100%; height:100%; object-fit:contain; display:block; }
+.tvm-msg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:#999; font-size:12px; text-align:center; padding:8px; }
+.tvm-bar { display:flex; align-items:center; gap:2px; margin-top:8px; }
+.tvm-bar button { width:30px; height:30px; border-radius:50%; border:0; background:none; color:var(--text); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
+.tvm-bar button:hover { background:var(--panel2); }
+.tvm-name { flex:1; min-width:0; font-size:12px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0 6px; }

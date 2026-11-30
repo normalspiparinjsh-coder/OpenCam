@@ -13,6 +13,7 @@ const WIDGET_TYPES = {
   stocks: { title: 'Stocks', icon: 'activity', every: 120000, render: (el) => renderMarket(el, 'stocks') },
   cctv: { title: 'Cameras (CCTV)', icon: 'camera', every: 0, render: renderCCTV },
   now_playing: { title: 'Now playing (TV)', icon: 'tv', every: 0, render: (el) => renderNowPlaying(el) },
+  tv_mini: { title: 'TV (mini player)', icon: 'tv', every: 0, render: renderTVMini },
 };
 
 const _timers = [];
@@ -275,4 +276,59 @@ function renderNowPlaying(el) {
     <div class="np-main">${ch.logo ? `<img src="${esc(ch.logo)}" alt="" referrerpolicy="no-referrer">` : `<div class="np-ph">${esc((ch.custom_name || ch.name).slice(0, 2))}</div>`}
       <div><b>${esc(ch.custom_name || ch.name)}</b><span>${[ch.country, (ch.categories || '').split(',')[0], ch.quality].filter(Boolean).map(esc).join(' · ')}</span></div></div>
     <div class="np-state"><span class="dot ${ch._playing ? 'on' : ''}"></span>${ch._playing ? 'Live' : (ch._error ? esc(ch._error) : 'Connecting…')}</div>`;
+}
+
+// ---------- TV mini player (for the live cameras page) ----------
+// Plays the last TV channel muted; arrows switch through favourites (or working channels).
+async function renderTVMini(el) {
+  el.className = 'widget tvmini';
+  el.innerHTML = `<div class="w-title">${icon('tv', 13)} TV<a class="tvm-open" href="/tv" title="Open TV">Open ›</a></div>
+    <div class="tvm-screen"><video playsinline muted></video><div class="tvm-msg">Loading…</div></div>
+    <div class="tvm-bar"><button data-k="prev" title="Previous channel">${icon('skip-back', 15)}</button>
+      <button data-k="play" title="Play / pause">${icon('pause', 15)}</button>
+      <button data-k="next" title="Next channel">${icon('skip-forward', 15)}</button>
+      <span class="tvm-name"></span>
+      <button data-k="mute" title="Sound on / off">${icon('volume-x', 15)}</button></div>`;
+  const v = el.querySelector('video'), msg = el.querySelector('.tvm-msg'), name = el.querySelector('.tvm-name');
+  const B = (k) => el.querySelector(`[data-k="${k}"]`);
+  let list = [], idx = 0, hlsM = null;
+  try {
+    const home = await (await fetch('/api/tv/home')).json();
+    list = home.favourites.filter(c => !['dead', 'blocked', 'unsupported'].includes(c.status));
+    if (!list.length) list = (await (await fetch('/api/tv/channels?status=ok&limit=40')).json()).channels;
+  } catch (e) {}
+  if (!list.length) { msg.innerHTML = 'No channels yet. <a href="/tv">Open TV</a>'; return; }
+  const last = localStorage.getItem('opencam.tv.last');
+  idx = Math.max(0, list.findIndex(c => c.id === last));
+  const paint = () => {
+    B('play').innerHTML = icon(v.paused ? 'play' : 'pause', 15);
+    B('mute').innerHTML = icon(v.muted ? 'volume-x' : 'volume-2', 15);
+  };
+  async function load(ch) {
+    name.textContent = ch.custom_name || ch.name; msg.textContent = 'Tuning in…'; msg.style.display = '';
+    localStorage.setItem('opencam.tv.last', ch.id);
+    if (hlsM) { hlsM.destroy(); hlsM = null; }
+    const src = await (await fetch(`/api/tv/play/${ch.id}`)).json();
+    const urls = src.needs_relay ? [src.relay] : [src.direct, src.relay];
+    const attempt = (k) => {
+      if (hlsM) { hlsM.destroy(); hlsM = null; }
+      if (k >= urls.length) { msg.textContent = 'Channel unavailable'; return; }
+      if (window.Hls && Hls.isSupported()) {
+        hlsM = new Hls({ manifestLoadingTimeOut: 8000, capLevelToPlayerSize: true });
+        hlsM.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) attempt(k + 1); });
+        hlsM.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => {}));
+        hlsM.loadSource(urls[k]); hlsM.attachMedia(v);
+      } else { v.src = urls[k]; v.onerror = () => attempt(k + 1); v.play().catch(() => {}); }
+    };
+    attempt(0);
+  }
+  v.onplaying = () => { msg.style.display = 'none'; paint(); };
+  v.onpause = paint; v.onvolumechange = paint;
+  B('play').onclick = () => v.paused ? v.play().catch(() => {}) : v.pause();
+  B('mute').onclick = () => { v.muted = !v.muted; v.play().catch(() => {}); };
+  B('prev').onclick = () => { idx = (idx - 1 + list.length) % list.length; load(list[idx]); };
+  B('next').onclick = () => { idx = (idx + 1) % list.length; load(list[idx]); };
+  el.querySelector('.tvm-screen').ondblclick = () => location.href = '/tv';
+  window.addEventListener('pagehide', () => { if (hlsM) hlsM.destroy(); });
+  load(list[idx]);
 }
