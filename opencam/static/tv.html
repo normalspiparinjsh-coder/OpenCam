@@ -33,6 +33,19 @@
       <div class="msg" id="msg"></div>
       <div class="osd hide" id="osd"></div>
       <div class="pip hidden" id="pip"></div>
+      <div class="ctrl" id="ctrl">
+        <button data-c="prev" title="Previous channel (↑)"></button>
+        <button data-c="play" class="big" title="Play / pause (Space)"></button>
+        <button data-c="next" title="Next channel (↓)"></button>
+        <span class="vsep"></span>
+        <button data-c="mute" title="Mute (M)"></button>
+        <input type="range" id="vol" min="0" max="1" step="0.05" title="Volume">
+        <span class="vsep"></span>
+        <button data-c="fav" title="Add to favourites (S)"></button>
+        <button data-c="folder" title="Add to folder"></button>
+        <button data-c="pip" title="Picture in picture"></button>
+        <button data-c="full" title="Full screen (F)"></button>
+      </div>
     </div>
     <div class="rails" id="rails"></div>
   </div>

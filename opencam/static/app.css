@@ -443,3 +443,20 @@ body, header, .card, .tile, .strip { transition:background-color .2s, border-col
 textarea { background:var(--bg); border:1px solid var(--line2); color:var(--text); border-radius:8px; padding:8px 10px; font:inherit; font-size:13px; width:100%; resize:vertical; }
 textarea:focus { outline:none; border-color:var(--accent); }
 .cctv-off { position:absolute; inset:0; display:flex; flex-direction:column; gap:4px; align-items:center; justify-content:center; color:#8b8b92; font-size:11px; background:radial-gradient(circle, #1c1c20, #0a0a0b); }
+
+/* player controls (Apple TV style) */
+.ctrl { position:absolute; left:50%; bottom:20px; transform:translateX(-50%); display:flex; align-items:center; gap:4px; padding:8px 12px;
+  border-radius:999px; background:rgba(20,20,22,.55); backdrop-filter:blur(20px) saturate(1.6); -webkit-backdrop-filter:blur(20px) saturate(1.6);
+  color:#fff; transition:opacity .35s, transform .35s; z-index:3; }
+.player.idle .ctrl { opacity:0; transform:translate(-50%, 8px); pointer-events:none; }
+.player.idle { cursor:none; }
+.ctrl button { width:36px; height:36px; border-radius:50%; border:0; background:none; color:#fff; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
+.ctrl button:hover { background:rgba(255,255,255,.18); }
+.ctrl button.big { width:44px; height:44px; background:rgba(255,255,255,.16); }
+.ctrl button.on { color:#ffcc00; }
+.ctrl button.on svg { fill:#ffcc00; }
+.ctrl .vsep { width:1px; height:20px; background:rgba(255,255,255,.2); margin:0 4px; }
+.ctrl input[type=range] { width:90px; accent-color:#fff; }
+.toast-tv { position:absolute; top:20px; left:50%; transform:translateX(-50%); padding:8px 14px; border-radius:999px; font-size:13px;
+  background:rgba(20,20,22,.7); backdrop-filter:blur(20px); color:#fff; z-index:4; transition:opacity .3s; }
+.player .osd { bottom:84px; }

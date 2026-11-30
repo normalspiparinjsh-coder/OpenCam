@@ -96,7 +96,7 @@ function osd(ch, ms = 4000) {
 async function play(ch, rail, { quiet = false } = {}) {
   backToTV();
   current = { ...ch, _playing: false, _error: null }; currentRail = rail;
-  NOW_PLAYING = current; renderNowPlaying();
+  NOW_PLAYING = current; renderNowPlaying(); paintCtrl();
   localStorage.setItem('opencam.tv.last', ch.id);
   document.querySelectorAll('.ch.playing').forEach(e => e.classList.remove('playing'));
   document.querySelectorAll(`.ch[data-id="${ch.id}"]`).forEach(e => e.classList.add('playing'));
@@ -149,6 +149,60 @@ function step(d) {
   if (ch) play(ch, currentRail);
 }
 
+// ---------- player controls ----------
+const C = (k) => $('ctrl').querySelector(`[data-c="${k}"]`);
+const V = $('video');
+const savedVol = Number(localStorage.getItem('opencam.tv.vol') ?? 1);
+V.volume = savedVol; $('vol').value = savedVol;
+function paintCtrl() {
+  C('prev').innerHTML = icon('skip-back', 18); C('next').innerHTML = icon('skip-forward', 18);
+  C('play').innerHTML = icon(V.paused ? 'play' : 'pause', 20);
+  C('mute').innerHTML = icon(V.muted || V.volume === 0 ? 'volume-x' : 'volume-2', 18);
+  C('fav').innerHTML = icon('star', 18); C('fav').classList.toggle('on', !!current?.favourite);
+  C('fav').title = current?.favourite ? 'Remove from favourites (S)' : 'Add to favourites (S)';
+  C('folder').innerHTML = icon('folder-plus', 18);
+  C('pip').innerHTML = icon('picture-in-picture-2', 18);
+  C('full').innerHTML = icon('maximize', 18);
+}
+function tvToast(text) {
+  let t = document.querySelector('.toast-tv');
+  if (!t) { t = document.createElement('div'); t.className = 'toast-tv'; $('player').appendChild(t); }
+  t.textContent = text; t.style.opacity = 1;
+  clearTimeout(t._t); t._t = setTimeout(() => { t.style.opacity = 0; }, 1800);
+}
+function togglePlay() { V.paused ? V.play().catch(() => {}) : V.pause(); }
+function toggleMute() { V.muted = !V.muted; if (!V.muted && V.volume === 0) V.volume = 0.5; paintCtrl(); }
+async function toggleFav() {
+  if (!current) return;
+  current.favourite = current.favourite ? 0 : 1;
+  await api(`/api/tv/channels/${current.id}`, { method: 'PATCH', body: { favourite: current.favourite } });
+  tvToast(current.favourite ? `★ ${title(current)} added to Favourites` : `Removed from Favourites`);
+  paintCtrl(); loadRails();
+}
+async function addToFolder() {
+  if (!current) return;
+  const home = await api('/api/tv/home');
+  const names = home.folders.map((f, i) => `${i + 1}. ${f.name}`).join('\n');
+  const ans = prompt(`Add ${title(current)} to which folder?\n${names}${names ? '\n' : ''}\nType a number, or a new folder name:`);
+  if (!ans) return;
+  const n = Number(ans), f = home.folders[n - 1];
+  if (f) await api(`/api/tv/folders/${f.id}`, { method: 'PATCH', body: { add: [current.id] } });
+  else await api('/api/tv/folders', { method: 'POST', body: { name: ans, ids: [current.id] } });
+  tvToast(`Added to ${f ? f.name : ans}`); loadRails();
+}
+C('play').onclick = togglePlay; C('mute').onclick = toggleMute;
+C('prev').onclick = () => step(-1); C('next').onclick = () => step(1);
+C('fav').onclick = toggleFav; C('folder').onclick = addToFolder;
+C('full').onclick = () => toggleFull();
+C('pip').onclick = async () => { try { document.pictureInPictureElement ? await document.exitPictureInPicture() : await V.requestPictureInPicture(); } catch (e) { tvToast('Picture in picture is not available here'); } };
+$('vol').oninput = () => { V.volume = Number($('vol').value); V.muted = V.volume === 0; localStorage.setItem('opencam.tv.vol', V.volume); paintCtrl(); };
+V.addEventListener('play', paintCtrl); V.addEventListener('pause', paintCtrl); V.addEventListener('volumechange', paintCtrl);
+// Controls fade out after 3 s without mouse movement, like Apple TV.
+let idleT;
+const wake = () => { $('player').classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => $('player').classList.add('idle'), 3000); };
+$('player').addEventListener('mousemove', wake); $('player').addEventListener('click', wake);
+wake(); paintCtrl();
+
 // ---------- cameras on the TV ----------
 CCTV_CLICK = (id, name) => {
   $('video').pause();
@@ -189,6 +243,9 @@ document.addEventListener('keydown', (e) => {
   if (e.target.matches('input, select, textarea')) return;
   const f = document.activeElement?.classList.contains('ch') ? document.activeElement : null;
   if (e.key === 'f' || e.key === 'F') return toggleFull();
+  if (e.key === ' ' && !f) { e.preventDefault(); wake(); return togglePlay(); }
+  if (e.key === 'm' || e.key === 'M') { wake(); return toggleMute(); }
+  if (e.key === 's' || e.key === 'S') { wake(); return toggleFav(); }
   if (e.key === 'Escape') return backToTV();
   if (!f && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); return step(e.key === 'ArrowDown' ? 1 : -1); }
   if (!f && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); return document.querySelector('.ch.playing, .ch')?.focus(); }
@@ -203,7 +260,7 @@ document.addEventListener('keydown', (e) => {
     if (t) { e.preventDefault(); t.focus(); t.scrollIntoView({ block: 'nearest', inline: 'center' }); }
   }
 });
-$('player').ondblclick = toggleFull;
+$('player').ondblclick = (e) => { if (!e.target.closest('.ctrl')) toggleFull(); };
 
 // ---------- channel manager ----------
 let mgrView = { view: 'all' }, mgrRows = [], selected = new Set(), folders = [], dragId = null;
