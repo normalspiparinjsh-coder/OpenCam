@@ -94,7 +94,7 @@ function osd(ch, ms = 4000) {
   clearTimeout(o._t); o._t = setTimeout(() => o.classList.add('hide'), ms);
 }
 async function play(ch, rail, { quiet = false } = {}) {
-  backToTV();
+  backToTV(); userPaused = false;
   current = { ...ch, _playing: false, _error: null }; currentRail = rail;
   NOW_PLAYING = current; renderNowPlaying(); paintCtrl();
   localStorage.setItem('opencam.tv.last', ch.id);
@@ -106,6 +106,19 @@ async function play(ch, rail, { quiet = false } = {}) {
   const src = await api(`/api/tv/play/${ch.id}`);
   const order = src.needs_relay ? [src.relay] : [src.direct, src.relay];
   tryPlay(ch, order, 0);
+}
+// Browsers may refuse to start video with sound without a click (Safari especially).
+// Try with sound, then muted, then show a big play button.
+let userPaused = false;
+function startVideo() {
+  const v = $('video');
+  return v.play().catch(() => {
+    v.muted = true;
+    return v.play().then(() => tvToast('Sound is off: press M or the speaker button')).catch(() => {
+      $('msg').innerHTML = `<button class="btn primary" id="tap-play">${icon('play', 16)} Play ${esc(current ? title(current) : '')}</button>`;
+      $('tap-play').onclick = () => { $('msg').innerHTML = ''; v.muted = false; v.play().catch(() => {}); };
+    });
+  });
 }
 function tryPlay(ch, urls, k) {
   const v = $('video');
@@ -124,10 +137,10 @@ function tryPlay(ch, urls, k) {
       next();
     });
     hls.loadSource(url); hls.attachMedia(v);
-    hls.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }));
+    hls.on(Hls.Events.MANIFEST_PARSED, () => startVideo());
   } else {
     v.src = url; v.onerror = next;
-    v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
+    startVideo();
   }
   clearTimeout(v._t);
   v._t = setTimeout(() => { if (current?.id === ch.id && !current._playing) next(); }, 15000);
@@ -170,7 +183,7 @@ function tvToast(text) {
   t.textContent = text; t.style.opacity = 1;
   clearTimeout(t._t); t._t = setTimeout(() => { t.style.opacity = 0; }, 1800);
 }
-function togglePlay() { V.paused ? V.play().catch(() => {}) : V.pause(); }
+function togglePlay() { userPaused = !V.paused; V.paused ? startVideo() : V.pause(); }
 function toggleMute() { V.muted = !V.muted; if (!V.muted && V.volume === 0) V.volume = 0.5; paintCtrl(); }
 async function toggleFav() {
   if (!current) return;
@@ -202,6 +215,19 @@ let idleT;
 const wake = () => { $('player').classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => $('player').classList.add('idle'), 3000); };
 $('player').addEventListener('mousemove', wake); $('player').addEventListener('click', wake);
 wake(); paintCtrl();
+
+// Recover when playback stalls, or when the page comes back (Back button, tab switch, sleep).
+function restart() { if (current && $('camview').classList.contains('hidden')) play(current, currentRail, { quiet: true }); }
+let lastTime = 0, stuckFor = 0;
+setInterval(() => {
+  if (!current || !current._playing || userPaused || document.hidden || !$('camview').classList.contains('hidden')) { stuckFor = 0; return; }
+  if (V.currentTime === lastTime) { stuckFor += 2; if (stuckFor >= 12) { stuckFor = 0; restart(); } }
+  else { stuckFor = 0; lastTime = V.currentTime; }
+}, 2000);
+window.addEventListener('pageshow', (e) => { if (e.persisted) restart(); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && current && !userPaused && (V.paused || V.readyState < 3)) restart();
+});
 
 // ---------- cameras on the TV ----------
 CCTV_CLICK = (id, name) => {
@@ -423,6 +449,8 @@ async function pollCheck() {
     if (!$('mgr').classList.contains('hidden')) loadList();
   }
 }
+
+window.addEventListener('pagehide', () => { if (hls) { hls.destroy(); hls = null; } });
 
 // ---------- start ----------
 (async () => {
