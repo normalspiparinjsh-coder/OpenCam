@@ -13,6 +13,9 @@ log = logging.getLogger(__name__)
 
 
 def pick_backend(requested: str = "auto") -> str:
+    import sys
+    if getattr(sys, "frozen", False):
+        return "openvino"  # the packaged app ships OpenVINO only (no PyTorch)
     if requested != "auto":
         return requested
     if platform.system() == "Darwin" and platform.machine() == "arm64":
@@ -68,6 +71,17 @@ class Detector:
     def __init__(self, cfg: dict, models_dir: Path, backend: str):
         self.conf = float(cfg.get("confidence", 0.45))
         self.imgsz = int(cfg.get("imgsz", 640))
+        self._ov = None
+        name = cfg.get("model", "yolo11n")
+        ir = models_dir / f"{name}_openvino_model"
+        if backend == "openvino" and not ir.exists():
+            ir = models_dir / "yolo11n_openvino_model"  # the model bundled with the app
+        if backend == "openvino" and ir.exists():
+            # Direct OpenVINO inference: no PyTorch / Ultralytics needed.
+            from .ovdetector import OVDetector
+            self._ov = OVDetector(ir, self.conf, cfg.get("classes", ["person", "car", "cat", "dog"]), self.imgsz)
+            self.backend, self.names = "openvino", self._ov.names
+            return
         self.model, self.device, self.backend = load_model(
             cfg.get("model", "yolo11n"), backend, models_dir, self.imgsz)
         names = self.model.names
@@ -77,6 +91,8 @@ class Detector:
 
     def detect(self, frame):
         """Return list of dicts: cls, conf, box (x1,y1,x2,y2 px), track_id."""
+        if self._ov is not None:
+            return self._ov.detect(frame)
         kw = dict(conf=self.conf, imgsz=self.imgsz, classes=self.class_ids,
                   persist=True, verbose=False, tracker="bytetrack.yaml")
         if self.device:

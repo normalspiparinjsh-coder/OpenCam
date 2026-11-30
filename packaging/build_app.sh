@@ -14,10 +14,12 @@ MODEL=models/yolo11n_openvino_model
   --distpath dist --workpath build/pyi --specpath build \
   --add-data "$ROOT/opencam/static:opencam/static" \
   --add-data "$ROOT/config.example.yaml:." --add-data "$ROOT/.env.example:." \
-  --add-data "$ROOT/$MODEL:models/yolo11n_openvino_model" --add-data "$ROOT/models/yolo11n.pt:models" \
-  --collect-all ultralytics --collect-all openvino --collect-all webview --collect-all imageio_ffmpeg \
+  --add-data "$ROOT/$MODEL:models/yolo11n_openvino_model" \
+  --collect-all openvino --collect-all webview --collect-all imageio_ffmpeg \
   --collect-submodules uvicorn --collect-submodules opencam --hidden-import opencam.desktop \
-  --exclude-module tkinter --exclude-module matplotlib.tests --exclude-module torch.testing \
+  --exclude-module tkinter --exclude-module torch --exclude-module torchvision --exclude-module ultralytics \
+  --exclude-module matplotlib --exclude-module pandas --exclude-module polars --exclude-module scipy \
+  --exclude-module sympy --exclude-module IPython --exclude-module onnx \
   packaging/app_entry.py
 APP=dist/OpenCam.app
 PL="$APP/Contents/Info.plist"
