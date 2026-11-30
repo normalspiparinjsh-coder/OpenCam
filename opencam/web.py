@@ -196,6 +196,24 @@ def create_app(mgr: Manager) -> FastAPI:
     def settings_page():
         return (STATIC / "settings.html").read_text()
 
+    @app.get("/api/secrets")
+    def get_secrets():
+        """Which secrets are set. Only the camera user name is returned, never a password or token."""
+        return {"CAM_USER": os.environ.get("CAM_USER", ""),
+                "set": {k: bool(os.environ.get(k)) for k in cfgmod.SECRET_KEYS}}
+
+    @app.put("/api/secrets")
+    async def put_secrets(body: dict = Body(...)):
+        updates = {k: str(v).strip() for k, v in body.items()
+                   if k in cfgmod.SECRET_KEYS and v is not None and str(v).strip() != ""}
+        if not updates:
+            return {"ok": True, "changed": []}
+        if any("\n" in v for v in updates.values()):
+            raise HTTPException(400, "Invalid value")
+        cfgmod.save_env(mgr.path.parent / ".env", updates)
+        await asyncio.to_thread(mgr.reload)  # cameras + Telegram pick up the new values
+        return {"ok": True, "changed": sorted(updates)}
+
     @app.get("/api/status")
     def status():
         return {"info": mgr.info, "cameras": [w.status() for w in mgr.workers.values()]}

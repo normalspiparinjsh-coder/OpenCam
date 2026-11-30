@@ -502,3 +502,31 @@ textarea:focus { outline:none; border-color:var(--accent); }
 .tv-main { flex:0 0 auto; }
 .player { flex:none; }
 .rails { flex:1 1 auto; max-height:none; min-height:0; }
+
+/* ===== top menu: segmented control, centred ===== */
+header { position:relative; }
+nav.menu { position:absolute; left:50%; transform:translateX(-50%); display:flex; gap:2px; padding:3px;
+  background:var(--panel2); border:1px solid var(--line); border-radius:11px; }
+nav.menu a { display:inline-flex; align-items:center; gap:7px; padding:6px 16px; border-radius:8px; color:var(--muted);
+  font-size:13px; font-weight:500; text-decoration:none; transition:background .15s, color .15s; }
+nav.menu a:hover { color:var(--text); }
+nav.menu a.on { background:var(--panel); color:var(--text); box-shadow:0 1px 3px rgba(0,0,0,.3), 0 0 0 1px var(--line); }
+[data-theme=light] nav.menu a.on { background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.12); }
+nav.menu a.on .ic { color:var(--accent); }
+@media (max-width: 1100px) { nav.menu a span { display:none; } nav.menu a { padding:6px 12px; } }
+
+/* ===== detection toasts ===== */
+.toasts { position:fixed; right:16px; bottom:16px; z-index:40; display:flex; flex-direction:column; gap:10px; pointer-events:none; }
+.toast-ev { pointer-events:auto; width:340px; display:flex; align-items:center; gap:12px; padding:8px 10px 8px 8px; border-radius:16px; cursor:pointer;
+  background:rgba(30,30,33,.94); color:#fff; border:1px solid rgba(255,255,255,.08);
+  backdrop-filter:blur(24px) saturate(1.6); -webkit-backdrop-filter:blur(24px) saturate(1.6);
+  box-shadow:0 12px 32px rgba(0,0,0,.35); animation:toastIn .35s cubic-bezier(.2,.9,.3,1.2); transition:opacity .3s, transform .3s; }
+[data-theme=light] .toast-ev { background:rgba(255,255,255,.95); color:#1d1d1f; border-color:rgba(0,0,0,.06); }
+.toast-ev.out { opacity:0; transform:translateX(30px); }
+.toast-ev img { width:96px; height:54px; object-fit:contain; background:#000; border-radius:10px; flex:none; }
+.te-txt { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
+.te-txt b { font-size:14px; display:flex; align-items:center; gap:6px; }
+.te-txt span { font-size:12px; opacity:.7; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.te-x { background:none; border:0; color:inherit; opacity:.5; cursor:pointer; padding:4px; border-radius:6px; align-self:flex-start; }
+.te-x:hover { opacity:1; }
+@keyframes toastIn { from { opacity:0; transform:translateY(16px) scale(.97); } }

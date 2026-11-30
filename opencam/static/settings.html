@@ -7,12 +7,13 @@
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/icons.js"></script>
 <script src="/static/theme.js"></script>
+<script src="/static/nav.js"></script>
 <script src="/static/widgets.js"></script>
 </head>
 <body>
 <header>
   <div class="logo">Open<span>Cam</span></div>
-  <nav><a href="/">Live</a><a href="/#events">Events</a><a href="/#recordings">Recordings</a><a href="/tv" id="nav-tv" class="hidden">TV</a></nav>
+  <nav></nav>
   <div class="hdr-right"><button class="iconbtn" id="theme-btn"></button><a class="iconbtn on" href="/settings" title="Settings" id="settings-btn"></a></div>
 </header>
 
@@ -24,6 +25,18 @@
   <div class="card">
     <div class="head"><h2 data-icon="camera">Cameras</h2><button class="btn sm" id="add-cam">+ Add camera</button></div>
     <div id="cams"></div>
+  </div>
+
+  <!-- Logins (stored in the private .env file, never shown again) -->
+  <div class="card" id="secrets-card">
+    <div class="head"><h2 data-icon="settings">Camera login &amp; Telegram</h2><button class="btn sm" id="sec-save">Save logins</button></div>
+    <div class="body">
+      <div class="row"><div class="lbl">Camera user</div><div class="ctl"><input type="text" id="sec-user" autocomplete="off"></div></div>
+      <div class="row"><div class="lbl">Camera password</div><div class="ctl"><input type="password" id="sec-pass" autocomplete="new-password"></div></div>
+      <div class="row"><div class="lbl">Telegram bot token</div><div class="ctl"><input type="password" id="sec-token" autocomplete="off"></div></div>
+      <div class="row"><div class="lbl">Telegram chat ID</div><div class="ctl"><input type="text" id="sec-chat" autocomplete="off"></div></div>
+      <p class="hint" id="sec-hint">Saved privately on this Mac, used in camera addresses as <code>${CAM_USER}</code> and <code>${CAM_PASS}</code>. Leave a field empty to keep what's saved.</p>
+    </div>
   </div>
 
   <!-- Detection -->

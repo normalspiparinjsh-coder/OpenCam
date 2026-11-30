@@ -7,18 +7,14 @@
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/icons.js"></script>
 <script src="/static/theme.js"></script>
+<script src="/static/nav.js"></script>
 <script src="/static/widgets.js"></script>
 <script src="/static/vendor/hls.min.js"></script>
 </head>
 <body class="app">
 <header>
   <div class="logo">Open<span>Cam</span></div>
-  <nav>
-    <button data-tab="live" class="on">Live</button>
-    <button data-tab="events">Events</button>
-    <button data-tab="recs">Recordings</button>
-    <a href="/tv" id="nav-tv" class="hidden">TV</a>
-  </nav>
+  <nav></nav>
   <div class="hdr-right">
     <div class="mode" id="mode" title="Home: only the alerts you picked. Away: every detection goes to Telegram.">
       <button data-mode="home"></button><button data-mode="away" class="away"></button></div>
@@ -134,7 +130,7 @@ function paintWidgets() {
 fetch('/api/config').then(r => r.json()).then(r => {
   widgetLayout = r.config.widgets || null;
   WIDGET_CFG = r.config;
-  $('nav-tv').classList.toggle('hidden', !(r.config.tv || {}).enabled);
+  buildNav(!!(r.config.tv || {}).enabled);
   mountWidgets(widgetLayout, $('w-left'), $('w-right')); paintWidgets();
 });
 $('v-widgets').onclick = () => { widgetsOn = !widgetsOn; localStorage.setItem('opencam.widgets', widgetsOn ? '1' : '0'); paintWidgets(); };
@@ -153,14 +149,14 @@ document.querySelectorAll('[data-close]').forEach(b => { b.innerHTML = icon('x',
 
 // ---------- tabs ----------
 function tab(name) {
-  document.querySelectorAll('nav [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  if (window.setNavOn) setNavOn(name);
   for (const t of ['live', 'events', 'recs']) $('tab-' + t).classList.toggle('hidden', t !== name);
   if (name === 'events') { loadEvents(true); drawEventTimelines(); }
   if (name === 'recs') loadRecs();
   if (name === 'live') fit();
   history.replaceState(null, '', name === 'live' ? '/' : '#' + name);
 }
-document.querySelectorAll('nav [data-tab]').forEach(b => b.onclick = () => tab(b.dataset.tab));
+window.tab = tab; buildNav(false);
 
 // ---------- view toggles ----------
 const view = Object.assign({ boxes: true, zones: true, hq: false }, JSON.parse(localStorage.getItem('opencam.view') || '{}'));
@@ -445,6 +441,7 @@ async function loadRecs() {
 const h = location.hash.slice(1);
 if (h === 'recordings' || h === 'recs') tab('recs'); else if (h === 'events') tab('events');
 CCTV_CLICK = (id) => openCam(id);
+window.TOAST_CLICK = (ev) => openViewer(ev);
 paintWidgets(); refresh(); loadStats(); loadStorage();
 setInterval(refresh, 1000);
 setInterval(loadStats, 15000);

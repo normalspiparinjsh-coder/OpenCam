@@ -163,7 +163,8 @@ def build_menubar(url: str, window, quit_fn):
 
 
 def main():
-    root = Path(__file__).resolve().parent.parent
+    from .paths import ensure_data_dir
+    root = ensure_data_dir()
     os.chdir(root)
     logs = Path.home() / "Library/Logs/OpenCam.log"
     logging.basicConfig(level=logging.INFO, filename=str(logs),

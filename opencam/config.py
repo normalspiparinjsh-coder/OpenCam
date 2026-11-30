@@ -28,6 +28,30 @@ def load_dotenv(path: Path) -> None:
         os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
+SECRET_KEYS = ("CAM_USER", "CAM_PASS", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
+
+
+def save_env(path: Path, updates: dict) -> None:
+    """Write secrets to .env (mode 600), keeping other lines; updates os.environ too."""
+    lines = path.read_text().splitlines() if path.exists() else []
+    seen = set()
+    out = []
+    for line in lines:
+        k = line.split("=", 1)[0].strip() if "=" in line and not line.lstrip().startswith("#") else None
+        if k in updates:
+            out.append(f"{k}={updates[k]}")
+            seen.add(k)
+        else:
+            out.append(line)
+    out += [f"{k}={v}" for k, v in updates.items() if k not in seen]
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text("\n".join(out) + "\n")
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+    for k, v in updates.items():
+        os.environ[k] = v
+
+
 def _expand(obj):
     if isinstance(obj, str):
         return _VAR.sub(lambda m: os.environ.get(m.group(1), ""), obj)

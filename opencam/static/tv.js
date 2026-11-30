@@ -473,6 +473,8 @@ window.addEventListener('fullscreenchange', () => { if (document.fullscreenEleme
 (async () => {
   cfg = (await api('/api/config')).config; tvcfg = cfg.tv || {};
   WIDGET_CFG = cfg;
+  buildNav(true);
+  window.TOAST_CLICK = (ev) => CCTV_CLICK(ev.camera, ev.camera);
   mountWidgets(cfg.widgets_tv || null, $('w-left'), $('w-right'), TV_WIDGET_DEFAULTS);
   layoutTV();
   if (!tvcfg.enabled) $('msg').innerHTML = `${icon('tv', 34)}<div>TV is switched off.</div><small><a href="/settings#tv">Turn it on in Settings</a></small>`;

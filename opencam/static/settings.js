@@ -34,11 +34,11 @@ async function load() {
   cfg.alerts.telegram ??= {}; cfg.cameras ??= [];
   saved = JSON.stringify(cfg);
   const env = r.env;
-  $('secrets').textContent = env.CAM_PASS ? '' : 'CAM_PASS is not set in .env. Cameras that use ${CAM_PASS} won\'t connect.';
+  $('secrets').textContent = env.CAM_PASS ? '' : 'The camera password is not set yet. Add it under Camera login below.';
   $('t-env').textContent = (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID)
     ? 'Telegram is connected.' : 'Telegram is not set up: add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to .env (see README).';
   render(); changed();
-  $('nav-tv').classList.toggle('hidden', !cfg.tv.enabled);
+  buildNav(!!cfg.tv.enabled);
 }
 
 // ---------- small bindings ----------
@@ -230,6 +230,27 @@ function renderWidgetList(key = 'widgets', boxId = 'wlist', defaults = WIDGET_DE
     box.appendChild(row);
   }
 }
+
+// ---------- logins ----------
+async function loadSecrets() {
+  const s = await (await fetch('/api/secrets')).json();
+  $('sec-user').value = s.CAM_USER || '';
+  for (const [id, k] of [['sec-pass', 'CAM_PASS'], ['sec-token', 'TELEGRAM_BOT_TOKEN'], ['sec-chat', 'TELEGRAM_CHAT_ID']]) {
+    $(id).value = ''; $(id).placeholder = s.set[k] ? '•••••• saved' : 'not set';
+  }
+}
+$('sec-save').onclick = async () => {
+  const body = { CAM_USER: $('sec-user').value, CAM_PASS: $('sec-pass').value,
+                 TELEGRAM_BOT_TOKEN: $('sec-token').value, TELEGRAM_CHAT_ID: $('sec-chat').value };
+  $('sec-save').disabled = true;
+  try {
+    const r = await (await fetch('/api/secrets', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+    toast(r.changed?.length ? 'Logins saved, cameras restarting' : 'Nothing changed', 'ok');
+    loadSecrets(); load();
+  } catch (e) { toast('Could not save logins', 'bad'); }
+  $('sec-save').disabled = false;
+};
+loadSecrets();
 
 // ---------- TV ----------
 function renderTV() {
