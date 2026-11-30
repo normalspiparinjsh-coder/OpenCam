@@ -455,11 +455,26 @@ async function pollCheck() {
 
 window.addEventListener('pagehide', () => { if (hls) { hls.destroy(); hls = null; } });
 
+// ---------- layout: player stays 16:9, widgets and rails flex around it ----------
+function layoutTV() {
+  const wrap = document.querySelector('.live-wrap'), main = document.querySelector('.tv-main'), p = $('player');
+  const sides = [...wrap.querySelectorAll('.widgets')].filter(e => !e.classList.contains('hidden')).length;
+  const gap = 12, W = wrap.clientWidth - 24 - sides * (240 + gap), H = wrap.clientHeight - 24;
+  const railsMin = Math.min(300, H * 0.38);  // keep room for about two rows of channels
+  let pw = Math.min(W, (H - railsMin - gap) * 16 / 9);
+  pw = Math.max(320, Math.floor(pw));
+  main.style.width = pw + 'px';
+  p.style.height = Math.floor(pw * 9 / 16) + 'px';
+}
+new ResizeObserver(layoutTV).observe(document.querySelector('.live-wrap'));
+window.addEventListener('fullscreenchange', () => { if (document.fullscreenElement === $('player')) $('player').style.height = ''; else layoutTV(); });
+
 // ---------- start ----------
 (async () => {
   cfg = (await api('/api/config')).config; tvcfg = cfg.tv || {};
   WIDGET_CFG = cfg;
   mountWidgets(cfg.widgets_tv || null, $('w-left'), $('w-right'), TV_WIDGET_DEFAULTS);
+  layoutTV();
   if (!tvcfg.enabled) $('msg').innerHTML = `${icon('tv', 34)}<div>TV is switched off.</div><small><a href="/settings#tv">Turn it on in Settings</a></small>`;
   else { loadRails(); pollCheck(); }
 })();

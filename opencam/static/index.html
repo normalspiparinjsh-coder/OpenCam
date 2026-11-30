@@ -39,7 +39,6 @@
     <button class="iconbtn" id="v-boxes" title="Show detection boxes"></button>
     <button class="iconbtn" id="v-zones" title="Show zones"></button>
     <span class="sep"></span>
-    <button class="iconbtn" id="v-fill" title="Fill: tiles use all the space (picture cropped). Fit: whole picture, 16:9."></button>
     <button class="iconbtn" id="v-widgets" title="Show / hide widgets"></button>
     <button class="iconbtn" id="tvmode" title="Full screen (good for a TV)"></button>
     <button class="iconbtn" id="reset" title="Reset today's counters (keeps recordings and snapshots)"></button>
@@ -164,11 +163,8 @@ function tab(name) {
 document.querySelectorAll('nav [data-tab]').forEach(b => b.onclick = () => tab(b.dataset.tab));
 
 // ---------- view toggles ----------
-const view = Object.assign({ boxes: true, zones: true, hq: false, fill: true }, JSON.parse(localStorage.getItem('opencam.view') || '{}'));
+const view = Object.assign({ boxes: true, zones: true, hq: false }, JSON.parse(localStorage.getItem('opencam.view') || '{}'));
 function streamUrl(id, hq = view.hq) { return `/stream/${encodeURIComponent(id)}?boxes=${+view.boxes}&zones=${+view.zones}&hq=${+hq}`; }
-const paintFill = () => { $('v-fill').innerHTML = icon('shapes', 16) + (view.fill ? 'Fill' : 'Fit'); $('v-fill').classList.toggle('on', view.fill); };
-$('v-fill').onclick = () => { view.fill = !view.fill; localStorage.setItem('opencam.view', JSON.stringify(view)); paintFill(); fit(); };
-paintFill();
 for (const k of ['boxes', 'zones', 'hq']) {
   const b = $('v-' + k); b.classList.toggle('on', view[k]);
   b.onclick = () => {
@@ -181,32 +177,26 @@ for (const k of ['boxes', 'zones', 'hq']) {
 
 // ---------- grid that fits the window ----------
 function fit() {
-  const stage = $('stage'), grid = $('grid'), n = Math.max(1, Object.keys(tiles).length);
-  const W = stage.clientWidth - 20, H = stage.clientHeight - 20, gap = 10, ar = 16 / 9;
+  // Video is never cropped or stretched: tiles stay 16:9. The camera block takes the size
+  // the tiles need to fill the height; the widget columns flex to use the remaining width.
+  const wrap = document.querySelector('#tab-live .live-wrap'), grid = $('grid'), main = document.querySelector('#tab-live .live-main');
+  if (!wrap) return;
+  const n = Math.max(1, Object.keys(tiles).length), gap = 12, ar = 16 / 9;
+  const sides = [...wrap.querySelectorAll('.widgets')].filter(e => !e.classList.contains('hidden')).length;
+  const W = wrap.clientWidth - 24 - sides * (240 + gap), H = wrap.clientHeight - 24;
   let best = { w: 0, cols: 1 };
   for (let cols = 1; cols <= n; cols++) {
     const rows = Math.ceil(n / cols);
     const w = Math.min((W - gap * (cols - 1)) / cols, ((H - gap * (rows - 1)) / rows) * ar);
     if (w > best.w) best = { w, cols };
   }
-  // Bento: in Fill mode the tiles stretch to use every pixel (video cropped to fit);
-  // in Fit mode they keep 16:9 and the grid is centred.
-  const rows = Math.ceil(n / best.cols);
-  grid.classList.toggle('fill', view.fill);
-  if (view.fill) {
-    grid.style.gridTemplateColumns = `repeat(${best.cols}, 1fr)`;
-    grid.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
-    grid.style.gridAutoRows = '';
-    // an odd tile out spans the last row so there's no hole
-    [...grid.children].forEach((t, i) => { t.style.gridColumn = (i === n - 1 && n % best.cols) ? `span ${best.cols - (n - 1) % best.cols}` : ''; });
-  } else {
-    grid.style.gridTemplateColumns = `repeat(${best.cols}, ${Math.floor(best.w)}px)`;
-    grid.style.gridTemplateRows = '';
-    grid.style.gridAutoRows = `${Math.floor(best.w / ar)}px`;
-    [...grid.children].forEach(t => { t.style.gridColumn = ''; });
-  }
+  const tw = Math.floor(best.w), th = Math.floor(tw / ar), rows = Math.ceil(n / best.cols);
+  grid.style.gridTemplateColumns = `repeat(${best.cols}, ${tw}px)`;
+  grid.style.gridAutoRows = `${th}px`;
+  main.style.flex = sides ? '0 0 auto' : '1 1 auto';
+  main.style.width = sides ? (best.cols * tw + (best.cols - 1) * gap) + 'px' : '';
 }
-new ResizeObserver(fit).observe($('stage'));
+new ResizeObserver(fit).observe(document.querySelector('#tab-live .live-wrap'));
 
 function makeTile(c) {
   const el = document.createElement('div');
