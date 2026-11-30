@@ -37,7 +37,7 @@ a.pill:hover { color:var(--text); }
 .btn.ghost:hover { color:var(--text); }
 .btn.danger { color:var(--bad); }
 .btn.sm { padding:4px 10px; font-size:12px; }
-input[type=text], input[type=number], select { background:var(--bg); border:1px solid var(--line2); color:var(--text); border-radius:8px; padding:8px 10px; font:inherit; font-size:13px; width:100%; }
+input[type=text], input[type=number], input[type=password], select { background:var(--bg); border:1px solid var(--line2); color:var(--text); border-radius:8px; padding:8px 10px; font:inherit; font-size:13px; width:100%; }
 input:focus, select:focus { outline:none; border-color:var(--accent); }
 input[type=checkbox] { accent-color:var(--accent); width:15px; height:15px; margin:0; }
 
