@@ -235,7 +235,7 @@ document.addEventListener('visibilitychange', () => {
 // ---------- cameras on the TV ----------
 CCTV_CLICK = (id, name) => {
   $('video').pause();
-  $('camview').src = `/stream/${encodeURIComponent(id)}?boxes=1&zones=0&hq=1`;
+  $('camview').src = `/stream/${encodeURIComponent(id)}?${camOverlayQS()}&hq=1`;
   $('camview').classList.remove('hidden'); $('camback').classList.remove('hidden');
   $('msg').innerHTML = '';
   $('camback').textContent = `‹ Back to TV · ${name}`;
@@ -256,10 +256,10 @@ async function watchCameras() {
     if (hit && Date.now() > pipUntil) {
       pipUntil = Date.now() + 15000;
       const p = $('pip');
-      p.innerHTML = `<img src="/api/snapshot/${encodeURIComponent(hit.id)}?raw=0&t=${Date.now()}" alt=""><span class="glass">${icon('user', 12)} ${esc(hit.name)}</span>`;
+      p.innerHTML = `<img src="/api/snapshot/${encodeURIComponent(hit.id)}?raw=0&${camOverlayQS()}&t=${Date.now()}" alt=""><span class="glass">${icon('user', 12)} ${esc(hit.name)}</span>`;
       p.onclick = () => { p.classList.add('hidden'); CCTV_CLICK(hit.id, hit.name); };
       p.classList.remove('hidden');
-      const iv = setInterval(() => { const img = p.querySelector('img'); if (img) img.src = `/api/snapshot/${encodeURIComponent(hit.id)}?raw=0&t=${Date.now()}`; }, 1000);
+      const iv = setInterval(() => { const img = p.querySelector('img'); if (img) img.src = `/api/snapshot/${encodeURIComponent(hit.id)}?raw=0&${camOverlayQS()}&t=${Date.now()}`; }, 1000);
       setTimeout(() => { clearInterval(iv); p.classList.add('hidden'); }, 15000);
     }
   } catch (e) {}

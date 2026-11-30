@@ -252,11 +252,11 @@ def create_app(mgr: Manager) -> FastAPI:
         return {"ok": ok, "width": w, "height": h}
 
     @app.get("/api/snapshot/{cam_id}")
-    def snapshot(cam_id: str, raw: int = 1):
+    def snapshot(cam_id: str, raw: int = 1, boxes: int = 1, zones: int = 1):
         w = mgr.workers.get(cam_id)
         if not w:
             raise HTTPException(404)
-        jpg = w.snapshot() if raw else w.render()
+        jpg = w.snapshot() if raw else w.render(bool(boxes), bool(zones))
         if not jpg:
             raise HTTPException(503, "No frame yet")
         return Response(jpg, media_type="image/jpeg")

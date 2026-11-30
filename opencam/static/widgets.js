@@ -226,6 +226,11 @@ async function renderMarket(el, kind) {
     }).join('') : `<div class="hint" style="padding:8px 0">${data[kind + '_error'] ? 'Prices unavailable right now.' : 'Pick symbols in Settings → Widgets.'}</div>`);
 }
 
+// Boxes / Zones switches from the live page apply to every camera picture.
+function camOverlayQS() {
+  const v = Object.assign({ boxes: true, zones: true }, JSON.parse(localStorage.getItem('opencam.view') || '{}'));
+  return `boxes=${+v.boxes}&zones=${+v.zones}`;
+}
 // ---------- CCTV (1, 2 or 4 cameras) ----------
 // Pages can set CCTV_CLICK = (camId) => … ; the TV page swaps the camera into the big player.
 let CCTV_CLICK = null;
@@ -242,7 +247,7 @@ async function renderCCTV(el) {
     const t = document.createElement('button');
     t.className = 'cctv-tile';
     // Snapshots refreshed each second, not MJPEG: browsers allow only ~6 open connections per server.
-    t.innerHTML = `<img data-cam="${esc(cam.id)}" src="/api/snapshot/${encodeURIComponent(cam.id)}?raw=0&t=${Date.now()}" alt=""><span class="glass"><span class="dot ${cam.online ? 'on' : ''}"></span>${esc(cam.name)}</span>`;
+    t.innerHTML = `<img data-cam="${esc(cam.id)}" src="/api/snapshot/${encodeURIComponent(cam.id)}?raw=0&${camOverlayQS()}&t=${Date.now()}" alt=""><span class="glass"><span class="dot ${cam.online ? 'on' : ''}"></span>${esc(cam.name)}</span>`;
     const im = t.querySelector('img');
     im.onerror = () => { if (!t.querySelector('.cctv-off')) t.insertAdjacentHTML('afterbegin', `<div class="cctv-off">${icon('video-off', 20)}<span>Offline</span></div>`); im.style.visibility = 'hidden'; };
     im.onload = () => { t.querySelector('.cctv-off')?.remove(); im.style.visibility = ''; };
@@ -256,7 +261,7 @@ async function renderCCTV(el) {
       const next = new Image();
       next.onload = () => { img.src = next.src; };
       next.onerror = () => img.onerror && img.onerror();
-      next.src = `/api/snapshot/${encodeURIComponent(img.dataset.cam)}?raw=0&t=${Date.now()}`;
+      next.src = `/api/snapshot/${encodeURIComponent(img.dataset.cam)}?raw=0&${camOverlayQS()}&t=${Date.now()}`;
     });
   }, 1000);
 }
