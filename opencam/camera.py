@@ -32,6 +32,11 @@ class Stream:
     def stop(self):
         self._stop.set()
 
+    @property
+    def live(self) -> bool:
+        """Connected and delivering frames right now."""
+        return self.connected and time.time() - self.frame_ts < 10
+
     def latest(self):
         with self._lock:
             return self.frame, self.frame_ts
@@ -39,7 +44,12 @@ class Stream:
     def _run(self):
         backoff = 1
         while not self._stop.is_set():
-            cap = cv2.VideoCapture(self.url, cv2.CAP_FFMPEG)
+            # Short timeouts so a dead stream (e.g. after the Mac wakes from sleep)
+            # is noticed in seconds instead of OpenCV's default 30 s per read.
+            cap = cv2.VideoCapture(self.url, cv2.CAP_FFMPEG, [
+                cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 10000,
+                cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000,
+            ])
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
             if not cap.isOpened():
                 log.warning("[%s] cannot open %s, retry in %ss", self.cam_id, mask_url(self.url), backoff)
@@ -50,17 +60,17 @@ class Stream:
             log.info("[%s] connected %s", self.cam_id, mask_url(self.url))
             self.connected = True
             backoff = 1
-            fails = 0
+            last_ok = time.time()
             while not self._stop.is_set():
                 ok, frame = cap.read()
                 if not ok:
-                    fails += 1
-                    if fails > 25:
+                    # No good frame for 8 s (sleep/wake, Wi-Fi drop, camera reboot): reconnect.
+                    if time.time() - last_ok > 8:
                         log.warning("[%s] stream lost, reconnecting", self.cam_id)
                         break
                     time.sleep(0.04)
                     continue
-                fails = 0
+                last_ok = time.time()
                 with self._lock:
                     self.frame = frame
                     self.frame_ts = time.time()

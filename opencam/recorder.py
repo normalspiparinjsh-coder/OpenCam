@@ -46,6 +46,7 @@ class Recorder:
         name = datetime.now().strftime("%Y%m%d-%H%M%S") + ".mp4"
         self.current_file = self.out_dir / name
         cmd = [ffmpeg_bin(), "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp",
+               "-timeout", "10000000",  # 10 s socket timeout: don't hang after sleep/network loss
                "-i", self.url, "-map", "0:v", "-c", "copy", "-f", "mp4",
                "-movflags", "+frag_keyframe+empty_moov", str(self.current_file)]
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
@@ -60,6 +61,8 @@ class Recorder:
         now = time.time()
         if now - self._started >= self.clip_seconds and now - self._last_trigger >= self.cooldown:
             self.stop()
+        elif now - self._started > max(600, self.clip_seconds * 10):
+            self.stop()  # safety cap: never let one clip run forever
 
     def stop(self) -> None:
         if not self.recording:

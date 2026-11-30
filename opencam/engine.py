@@ -60,7 +60,7 @@ class CameraWorker:
         for d in self.dets:
             counts[d["cls"]] = counts.get(d["cls"], 0) + 1
             still += bool(d.get("static"))
-        return {"id": self.cam.id, "name": self.cam.name, "online": self.stream.connected,
+        return {"id": self.cam.id, "name": self.cam.name, "online": self.stream.live,
                 "recording": bool(self.recorder and self.recorder.recording),
                 "objects": counts, "still": still, "zones": [z.summary() for z in self.zones],
                 "infer_ms": round(self.infer_ms)}
