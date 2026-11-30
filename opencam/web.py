@@ -17,6 +17,7 @@ from .manager import Manager
 from .weather import Weather
 from .netstats import NetStats
 from .markets import Markets
+from .tv import TV
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -83,10 +84,106 @@ def create_app(mgr: Manager) -> FastAPI:
     weather = Weather()
     net = NetStats()
     markets = Markets()
+    tv = TV(mgr.path.parent, lambda: (mgr.get_raw().get("tv") or {}))
+    app.state.tv = tv
 
     @app.get("/", response_class=HTMLResponse)
     def index():
         return (STATIC / "index.html").read_text()
+
+    @app.get("/tv", response_class=HTMLResponse)
+    def tv_page():
+        return (STATIC / "tv.html").read_text()
+
+    # ---------- TV API ----------
+    @app.get("/api/tv/channels")
+    def tv_channels(q: str = "", country: str = "", category: str = "", status: str = "",
+                    limit: int = 300, offset: int = 0, all: int = 0):
+        return tv.channels(q, country, category, status, limit, offset, include_hidden=bool(all))
+
+    @app.get("/api/tv/home")
+    def tv_home():
+        return {"favourites": tv.favourites(), "folders": tv.folders(), "facets": tv.facets(),
+                "check": tv.check, "importing": tv.importing}
+
+    @app.post("/api/tv/import")
+    async def tv_import():
+        return await asyncio.to_thread(tv.import_all)
+
+    @app.post("/api/tv/check")
+    def tv_check(body: dict = Body(default={})):
+        tv.check_channels(body.get("ids"))
+        return tv.check
+
+    @app.get("/api/tv/check")
+    def tv_check_status():
+        return tv.check
+
+    @app.post("/api/tv/remove-broken")
+    def tv_remove_broken():
+        return {"removed": tv.remove_broken()}
+
+    @app.patch("/api/tv/channels/{cid}")
+    def tv_update(cid: str, body: dict = Body(...)):
+        tv.update(cid, body)
+        return {"ok": True}
+
+    @app.post("/api/tv/channels/{cid}/check")
+    async def tv_check_one(cid: str):
+        ch = tv.get(cid)
+        if not ch:
+            raise HTTPException(404)
+        status, reason = await asyncio.to_thread(tv.probe, ch)
+        tv._x("UPDATE channels SET status=?, reason=?, checked_at=? WHERE id=?", (status, reason, __import__("time").time(), cid))
+        return {"status": status, "reason": reason}
+
+    @app.get("/api/tv/play/{cid}")
+    def tv_play(cid: str):
+        ch = tv.get(cid)
+        if not ch:
+            raise HTTPException(404)
+        return {"direct": ch["url"], "relay": "/api/tv/relay?u=" + __import__("urllib.parse").parse.quote(ch["url"], safe="") + f"&c={cid}",
+                "needs_relay": bool(ch.get("referrer") or ch.get("user_agent"))}
+
+    @app.get("/api/tv/relay")
+    async def tv_relay(u: str, c: str = ""):
+        if not tv.host_allowed(u):
+            raise HTTPException(403, "host not allowed")
+        ch = tv.get(c) if c else None
+        try:
+            body, ctype, code = await asyncio.to_thread(tv.relay, u, ch)
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(502, type(e).__name__)
+        return Response(body, status_code=code, media_type=ctype, headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/tv/folders")
+    def tv_folder_new(body: dict = Body(...)):
+        fid = tv.folder_create(body.get("name", "Folder"))
+        if body.get("ids"):
+            tv.folder_add(fid, body["ids"])
+        return {"id": fid}
+
+    @app.patch("/api/tv/folders/{fid}")
+    def tv_folder_edit(fid: int, body: dict = Body(...)):
+        if "name" in body:
+            tv.folder_rename(fid, body["name"])
+        if body.get("add"):
+            tv.folder_add(fid, body["add"])
+        if body.get("remove"):
+            tv.folder_remove(fid, body["remove"])
+        if body.get("order"):
+            tv.folder_order(fid, body["order"])
+        return {"ok": True}
+
+    @app.delete("/api/tv/folders/{fid}")
+    def tv_folder_delete(fid: int):
+        tv.folder_delete(fid)
+        return {"ok": True}
+
+    @app.post("/api/tv/favourites/order")
+    def tv_fav_order(body: dict = Body(...)):
+        tv.favourites_order(body.get("ids", []))
+        return {"ok": True}
 
     @app.get("/settings", response_class=HTMLResponse)
     def settings_page():

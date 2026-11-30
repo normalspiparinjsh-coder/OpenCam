@@ -53,6 +53,12 @@ Zones are polygons in normalized coordinates (0..1). An object counts as inside 
 4. Put both in `.env` as `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
 5. Test it with `./run.sh --test-telegram`.
 
+## TV (optional)
+
+Turn on Settings → TV to get a TV page: live channels in the centre with an Apple TV-style channel rail, your widgets and a CCTV widget around it. Channels come from the community [iptv-org](https://github.com/iptv-org/iptv) list of public streams and/or your own M3U playlists. Favourites, folders (drag to reorder), search, country and category filters, rename and hide.
+
+A link checker tests every channel (in the background, daily) and hides dead, geo-blocked and unsupported links; "Remove broken" deletes them. Streams a browser can't open directly are relayed through OpenCam (never into your local network). OpenCam only plays links: it stores and records no TV, and this repository ships no channel lists. Content belongs to the broadcasters; see iptv-org's legal notice.
+
 ## Watching on a TV
 
 - **AirPlay:** mirror the Mac to an Apple TV or an AirPlay TV, open OpenCam and press the full-screen button.

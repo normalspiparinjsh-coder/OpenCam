@@ -30,7 +30,7 @@ function host(url) { const m = /@([^/:?]+)/.exec(url || '') || /:\/\/([^/:?]+)/.
 async function load() {
   const r = await (await fetch('/api/config')).json();
   cfg = r.config;
-  for (const k of ['detection', 'recording', 'alerts', 'stationary', 'storage', 'weather', 'web', 'markets']) cfg[k] ??= {};
+  for (const k of ['detection', 'recording', 'alerts', 'stationary', 'storage', 'weather', 'web', 'markets', 'tv', 'cctv']) cfg[k] ??= {};
   cfg.alerts.telegram ??= {}; cfg.cameras ??= [];
   saved = JSON.stringify(cfg);
   const env = r.env;
@@ -38,6 +38,7 @@ async function load() {
   $('t-env').textContent = (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID)
     ? 'Telegram is connected.' : 'Telegram is not set up: add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to .env (see README).';
   render(); changed();
+  $('nav-tv').classList.toggle('hidden', !cfg.tv.enabled);
 }
 
 // ---------- small bindings ----------
@@ -70,6 +71,7 @@ function render() {
   chips($('t-away'), t.away_classes ?? [], v => t.away_classes = v);
   renderWeatherSettings();
   renderWidgetList();
+  renderTV();
   const mk = cfg.markets;
   const list = (id, key, def) => { const el = $(id); el.value = (mk[key] ?? def).join(', ');
     el.oninput = () => { mk[key] = el.value.split(',').map(x => x.trim()).filter(Boolean); changed(); }; };
@@ -202,13 +204,14 @@ $('w-search').oninput = () => {
 };
 
 // ---------- widgets ----------
-function renderWidgetList() {
-  cfg.widgets ??= { left: [...WIDGET_DEFAULTS.left], right: [...WIDGET_DEFAULTS.right] };
-  const W = cfg.widgets; W.left ??= []; W.right ??= [];
+function renderWidgetList(key = 'widgets', boxId = 'wlist', defaults = WIDGET_DEFAULTS) {
+  cfg[key] ??= { left: [...defaults.left], right: [...defaults.right] };
+  const W = cfg[key]; W.left ??= []; W.right ??= [];
+  const again = () => renderWidgetList(key, boxId, defaults);
   // enabled first (left, then right, in order), then the disabled ones
   const enabled = [...W.left.map(t => [t, 'left']), ...W.right.map(t => [t, 'right'])].filter(([t]) => WIDGET_TYPES[t]);
   const off = Object.keys(WIDGET_TYPES).filter(t => !W.left.includes(t) && !W.right.includes(t)).map(t => [t, null]);
-  const box = $('wlist'); box.innerHTML = '';
+  const box = $(boxId); box.innerHTML = '';
   for (const [t, side] of [...enabled, ...off]) {
     const row = document.createElement('div');
     row.className = 'wrow' + (side ? '' : ' off');
@@ -217,15 +220,36 @@ function renderWidgetList() {
       ${side ? `<div class="seg"><button data-s="left" class="${side === 'left' ? 'on' : ''}">Left</button><button data-s="right" class="${side === 'right' ? 'on' : ''}">Right</button></div>
       <div class="ord"><button data-d="-1" title="Move up">↑</button><button data-d="1" title="Move down">↓</button></div>` : ''}`;
     const remove = () => { W.left = W.left.filter(x => x !== t); W.right = W.right.filter(x => x !== t); };
-    row.querySelector('input').onchange = (e) => { remove(); if (e.target.checked) W.right.push(t); renderWidgetList(); changed(); };
-    row.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { remove(); W[b.dataset.s].push(t); renderWidgetList(); changed(); });
+    row.querySelector('input').onchange = (e) => { remove(); if (e.target.checked) W.right.push(t); again(); changed(); };
+    row.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { remove(); W[b.dataset.s].push(t); again(); changed(); });
     row.querySelectorAll('[data-d]').forEach(b => b.onclick = () => {
       const arr = W[side], i = arr.indexOf(t), j = i + Number(b.dataset.d);
       if (j < 0 || j >= arr.length) return;
-      [arr[i], arr[j]] = [arr[j], arr[i]]; renderWidgetList(); changed();
+      [arr[i], arr[j]] = [arr[j], arr[i]]; again(); changed();
     });
     box.appendChild(row);
   }
+}
+
+// ---------- TV ----------
+function renderTV() {
+  const t = cfg.tv;
+  sw($('tv-enabled'), t, 'enabled', false);
+  $('tv-enabled').addEventListener('change', () => $('tv-body').classList.toggle('hidden', !t.enabled));
+  $('tv-body').classList.toggle('hidden', !t.enabled);
+  sw($('tv-iptv'), t, 'iptv_org', true); sw($('tv-hide'), t, 'hide_broken', true);
+  sw($('tv-auto'), t, 'auto_check', true); sw($('tv-popup'), t, 'popup', true);
+  const c = $('tv-countries'); c.value = (t.countries ?? ['LV', 'UK', 'US']).join(', ');
+  c.oninput = () => { t.countries = c.value.split(',').map(x => x.trim().toUpperCase()).filter(x => /^[A-Z]{2}$/.test(x)); changed(); };
+  const p = $('tv-playlists'); p.value = (t.playlists || []).map(x => typeof x === 'string' ? x : x.url).join('\n');
+  p.oninput = () => { t.playlists = p.value.split('\n').map(x => x.trim()).filter(x => /^https?:\/\//.test(x)); changed(); };
+  // CCTV widget
+  const cc = cfg.cctv, cnt = $('cctv-count');
+  const paint = () => cnt.querySelectorAll('button').forEach(b => b.classList.toggle('on', Number(b.dataset.v) === Number(cc.count || 2)));
+  cnt.querySelectorAll('button').forEach(b => b.onclick = () => { cc.count = Number(b.dataset.v); paint(); changed(); });
+  paint();
+  chips($('cctv-cams'), cc.cameras || [], v => cc.cameras = v, cfg.cameras.map(x => x.id));
+  renderWidgetList('widgets_tv', 'wlist-tv', TV_WIDGET_DEFAULTS);
 }
 
 // ---------- storage ----------

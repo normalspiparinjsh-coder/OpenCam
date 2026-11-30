@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenCam · TV</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/icons.js"></script>
+<script src="/static/theme.js"></script>
+<script src="/static/widgets.js"></script>
+<script src="/static/vendor/hls.min.js"></script>
+</head>
+<body class="app">
+<header>
+  <div class="logo">Open<span>Cam</span></div>
+  <nav><a href="/">Live</a><a href="/#events">Events</a><a href="/#recordings">Recordings</a><a href="/tv" class="on">TV</a></nav>
+  <div class="hdr-right">
+    <button class="btn sm" id="browse"></button>
+    <button class="iconbtn" id="tvfull" title="Full screen (F)"></button>
+    <button class="iconbtn" id="theme-btn"></button>
+    <a class="iconbtn" href="/settings#tv" title="Settings" id="settings-btn"></a>
+  </div>
+</header>
+
+<div class="live-wrap">
+  <aside class="widgets left hidden" id="w-left"></aside>
+  <div class="tv-main">
+    <div class="player" id="player">
+      <div class="backdrop" id="backdrop"></div>
+      <video id="video" playsinline autoplay></video>
+      <img class="cam hidden" id="camview" alt="">
+      <button class="btn sm camback hidden" id="camback">‹ Back to TV</button>
+      <div class="msg" id="msg"></div>
+      <div class="osd hide" id="osd"></div>
+      <div class="pip hidden" id="pip"></div>
+    </div>
+    <div class="rails" id="rails"></div>
+  </div>
+  <aside class="widgets right hidden" id="w-right"></aside>
+</div>
+
+<!-- Channel manager -->
+<div class="modal hidden" id="mgr">
+  <div class="modal-box wide">
+    <div class="modal-head"><h2 id="mgr-title">Channels</h2><button class="iconbtn" id="mgr-close"></button></div>
+    <div class="mgr">
+      <div class="mgr-side" id="mgr-side"></div>
+      <div>
+        <div class="mgr-top">
+          <input type="text" id="m-q" placeholder="Search channels">
+          <select id="m-country"><option value="">All countries</option></select>
+          <select id="m-cat"><option value="">All categories</option></select>
+          <div class="seg" id="m-status"><button data-v="" class="on">All</button><button data-v="ok">Working</button><button data-v="unchecked">Unchecked</button><button data-v="broken">Broken</button></div>
+        </div>
+        <div class="bulk hidden" id="bulk"></div>
+        <div class="mgr-list" id="m-list"></div>
+        <div class="mgr-foot">
+          <span class="hint" id="m-count"></span><span class="grow"></span>
+          <span class="hint" id="m-check"></span><div class="progress hidden" id="m-prog"><div></div></div>
+          <button class="btn sm" id="m-import">Refresh list</button>
+          <button class="btn sm" id="m-checkall">Check links</button>
+          <button class="btn sm danger" id="m-remove">Remove broken</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/static/tv.js"></script>
+</body>
+</html>

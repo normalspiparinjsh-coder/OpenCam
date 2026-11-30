@@ -16,6 +16,7 @@
     <button data-tab="live" class="on">Live</button>
     <button data-tab="events">Events</button>
     <button data-tab="recs">Recordings</button>
+    <a href="/tv" id="nav-tv" class="hidden">TV</a>
   </nav>
   <div class="hdr-right">
     <div class="mode" id="mode" title="Home: only the alerts you picked. Away: every detection goes to Telegram.">
@@ -131,6 +132,8 @@ function paintWidgets() {
 }
 fetch('/api/config').then(r => r.json()).then(r => {
   widgetLayout = r.config.widgets || null;
+  WIDGET_CFG = r.config;
+  $('nav-tv').classList.toggle('hidden', !(r.config.tv || {}).enabled);
   mountWidgets(widgetLayout, $('w-left'), $('w-right')); paintWidgets();
 });
 $('v-widgets').onclick = () => { widgetsOn = !widgetsOn; localStorage.setItem('opencam.widgets', widgetsOn ? '1' : '0'); paintWidgets(); };
@@ -432,6 +435,7 @@ async function loadRecs() {
 
 const h = location.hash.slice(1);
 if (h === 'recordings' || h === 'recs') tab('recs'); else if (h === 'events') tab('events');
+CCTV_CLICK = (id) => openCam(id);
 paintWidgets(); refresh(); loadStats(); loadStorage();
 setInterval(refresh, 1000);
 setInterval(loadStats, 15000);

@@ -12,7 +12,7 @@
 <body>
 <header>
   <div class="logo">Open<span>Cam</span></div>
-  <nav><a href="/">Live</a><a href="/#events">Events</a><a href="/#recordings">Recordings</a></nav>
+  <nav><a href="/">Live</a><a href="/#events">Events</a><a href="/#recordings">Recordings</a><a href="/tv" id="nav-tv" class="hidden">TV</a></nav>
   <div class="hdr-right"><button class="iconbtn" id="theme-btn"></button><a class="iconbtn on" href="/settings" title="Settings" id="settings-btn"></a></div>
 </header>
 
@@ -76,6 +76,24 @@
       <div class="row"><div class="lbl">Stocks</div><div class="ctl"><input type="text" id="mk-stocks" placeholder="AAPL, NVDA, TSLA">
         <p class="hint" style="margin-top:4px">Ticker symbols, comma separated. Prices may be delayed.</p></div></div>
       <div class="row"><div class="lbl">Crypto currency</div><div class="ctl"><div class="seg" id="mk-cur"><button data-v="eur">EUR</button><button data-v="usd">USD</button></div></div></div>
+    </div>
+  </div>
+
+  <!-- TV -->
+  <div class="card" id="tv">
+    <div class="head"><h2 data-icon="tv">TV</h2><label class="switch"><input type="checkbox" id="tv-enabled"><i></i></label></div>
+    <div class="body" id="tv-body">
+      <p class="hint">Adds a TV page with live channels in the centre and your widgets and cameras around it. OpenCam only plays channel links; it never records TV.</p>
+      <div class="row"><div class="lbl">Free channels</div><div class="ctl"><label class="switch"><input type="checkbox" id="tv-iptv"><i></i><span class="hint">iptv-org community list of public streams</span></label></div></div>
+      <div class="row"><div class="lbl">Your playlists</div><div class="ctl"><textarea id="tv-playlists" rows="2" placeholder="https://… .m3u (one per line)"></textarea></div></div>
+      <div class="row"><div class="lbl">Countries first</div><div class="ctl"><input type="text" id="tv-countries" placeholder="LV, UK, US">
+        <p class="hint" style="margin-top:4px">Two-letter codes, each becomes a row on the TV page. Everything else is in Channels.</p></div></div>
+      <div class="row"><div class="lbl">Hide broken links</div><div class="ctl"><label class="switch"><input type="checkbox" id="tv-hide"><i></i><span class="hint">Dead, geo-blocked and unsupported links are hidden</span></label></div></div>
+      <div class="row"><div class="lbl">Daily link check</div><div class="ctl"><label class="switch"><input type="checkbox" id="tv-auto"><i></i><span class="hint">Refreshes the list and re-tests links once a day</span></label></div></div>
+      <div class="row"><div class="lbl">Camera pop-up</div><div class="ctl"><label class="switch"><input type="checkbox" id="tv-popup"><i></i><span class="hint">In Away mode, a person detection shows that camera over the TV for 15 s</span></label></div></div>
+      <div class="row"><div class="lbl">CCTV widget</div><div class="ctl"><div class="row" style="gap:8px"><div class="seg" id="cctv-count"><button data-v="1">1</button><button data-v="2">2</button><button data-v="4">4</button></div><span class="hint">cameras</span></div>
+        <div class="chips" id="cctv-cams" style="margin-top:8px"></div><p class="hint" style="margin-top:4px">None ticked = the first cameras.</p></div></div>
+      <div class="row"><div class="lbl">TV page widgets</div><div class="ctl"><div class="wlist" id="wlist-tv"></div></div></div>
     </div>
   </div>
 

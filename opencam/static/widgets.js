@@ -1,6 +1,8 @@
 // OpenCam widgets. Each widget: { title, render(el), every (ms) }.
 // Which widgets show, and on which side, comes from config.yaml `widgets` (edited in Settings).
 const WIDGET_DEFAULTS = { left: [], right: ['clock_digital', 'weather', 'network'] };
+const TV_WIDGET_DEFAULTS = { left: ['cctv', 'clock_analog'], right: ['now_playing', 'weather', 'calendar'] };
+let WIDGET_CFG = {};  // full config.yaml (set by the page) for widgets that need settings
 const WIDGET_TYPES = {
   clock_digital: { title: 'Digital clock', icon: 'calendar-clock', every: 1000, render: renderDigitalClock },
   clock_analog: { title: 'Analog clock', icon: 'calendar-clock', every: 1000, render: renderAnalogClock },
@@ -9,14 +11,16 @@ const WIDGET_TYPES = {
   network: { title: 'Network traffic', icon: 'wifi', every: 2000, render: (el) => renderNetwork(el) },
   crypto: { title: 'Crypto', icon: 'activity', every: 120000, render: (el) => renderMarket(el, 'crypto') },
   stocks: { title: 'Stocks', icon: 'activity', every: 120000, render: (el) => renderMarket(el, 'stocks') },
+  cctv: { title: 'Cameras (CCTV)', icon: 'camera', every: 0, render: renderCCTV },
+  now_playing: { title: 'Now playing (TV)', icon: 'tv', every: 0, render: (el) => renderNowPlaying(el) },
 };
 
 const _timers = [];
-function mountWidgets(layout, leftEl, rightEl) {
+function mountWidgets(layout, leftEl, rightEl, defaults = WIDGET_DEFAULTS) {
   _timers.splice(0).forEach(clearInterval);
   for (const [side, host] of [['left', leftEl], ['right', rightEl]]) {
     host.innerHTML = '';
-    const list = (layout?.[side] ?? WIDGET_DEFAULTS[side]).filter(t => WIDGET_TYPES[t]);
+    const list = (layout?.[side] ?? defaults[side]).filter(t => WIDGET_TYPES[t]);
     host.classList.toggle('hidden', !list.length);
     for (const t of list) {
       const el = document.createElement('div');
@@ -24,8 +28,9 @@ function mountWidgets(layout, leftEl, rightEl) {
       host.appendChild(el);
       const w = WIDGET_TYPES[t];
       const tick = () => { if (!document.hidden) w.render(el); };
+      el.dataset.type = t;
       w.render(el);
-      _timers.push(setInterval(tick, w.every));
+      if (w.every) _timers.push(setInterval(tick, w.every));
     }
   }
 }
@@ -218,4 +223,56 @@ async function renderMarket(el, kind) {
       return `<div class="mk-row"><div class="mk-n"><b>${esc(r.symbol)}</b><span>${esc(r.name)}</span></div>${spark(r.spark, up)}
         <div class="mk-p"><b>${money(r.price, r.currency)}</b><span class="${up ? 'up' : 'down'}">${up ? '+' : ''}${r.change.toFixed(2)}%</span></div></div>`;
     }).join('') : `<div class="hint" style="padding:8px 0">${data[kind + '_error'] ? 'Prices unavailable right now.' : 'Pick symbols in Settings → Widgets.'}</div>`);
+}
+
+// ---------- CCTV (1, 2 or 4 cameras) ----------
+// Pages can set CCTV_CLICK = (camId) => … ; the TV page swaps the camera into the big player.
+let CCTV_CLICK = null;
+async function renderCCTV(el) {
+  let cams = [];
+  try { cams = (await (await fetch('/api/status')).json()).cameras; } catch (e) {}
+  const c = WIDGET_CFG.cctv || {}, count = Number(c.count || 2);
+  const pick = (c.cameras && c.cameras.length ? c.cameras.map(id => cams.find(x => x.id === id)).filter(Boolean) : cams).slice(0, count);
+  el.className = 'widget cctv';
+  el.innerHTML = `<div class="w-title">${icon('camera', 13)} Cameras</div><div class="cctv-grid n${pick.length}"></div>`;
+  const grid = el.querySelector('.cctv-grid');
+  if (!pick.length) { grid.innerHTML = '<div class="hint">No cameras online.</div>'; return; }
+  for (const cam of pick) {
+    const t = document.createElement('button');
+    t.className = 'cctv-tile';
+    // Snapshots refreshed each second, not MJPEG: browsers allow only ~6 open connections per server.
+    t.innerHTML = `<img data-cam="${esc(cam.id)}" src="/api/snapshot/${encodeURIComponent(cam.id)}?raw=0&t=${Date.now()}" alt=""><span class="glass"><span class="dot ${cam.online ? 'on' : ''}"></span>${esc(cam.name)}</span>`;
+    const im = t.querySelector('img');
+    im.onerror = () => { if (!t.querySelector('.cctv-off')) t.insertAdjacentHTML('afterbegin', `<div class="cctv-off">${icon('video-off', 20)}<span>Offline</span></div>`); im.style.visibility = 'hidden'; };
+    im.onload = () => { t.querySelector('.cctv-off')?.remove(); im.style.visibility = ''; };
+    t.onclick = () => CCTV_CLICK ? CCTV_CLICK(cam.id, cam.name) : (location.href = '/');
+    grid.appendChild(t);
+  }
+  clearInterval(el._cctvTimer);
+  el._cctvTimer = setInterval(() => {
+    if (document.hidden || !el.isConnected) return;
+    el.querySelectorAll('img[data-cam]').forEach(img => {
+      const next = new Image();
+      next.onload = () => { img.src = next.src; };
+      next.onerror = () => img.onerror && img.onerror();
+      next.src = `/api/snapshot/${encodeURIComponent(img.dataset.cam)}?raw=0&t=${Date.now()}`;
+    });
+  }, 1000);
+}
+
+// ---------- Now playing (TV page fills NOW_PLAYING) ----------
+let NOW_PLAYING = null;
+function renderNowPlaying(el) {
+  el = el || document.querySelector('.widget[data-type="now_playing"]');
+  if (!el) return;
+  el.className = 'widget np';
+  const ch = NOW_PLAYING;
+  if (!ch) {
+    el.innerHTML = `<div class="w-title">${icon('tv', 13)} Now playing</div><div class="hint" style="margin-top:10px">${location.pathname === '/tv' ? 'Pick a channel.' : '<a href="/tv">Open TV</a>'}</div>`;
+    return;
+  }
+  el.innerHTML = `<div class="w-title">${icon('tv', 13)} Now playing</div>
+    <div class="np-main">${ch.logo ? `<img src="${esc(ch.logo)}" alt="" referrerpolicy="no-referrer">` : `<div class="np-ph">${esc((ch.custom_name || ch.name).slice(0, 2))}</div>`}
+      <div><b>${esc(ch.custom_name || ch.name)}</b><span>${[ch.country, (ch.categories || '').split(',')[0], ch.quality].filter(Boolean).map(esc).join(' · ')}</span></div></div>
+    <div class="np-state"><span class="dot ${ch._playing ? 'on' : ''}"></span>${ch._playing ? 'Live' : (ch._error ? esc(ch._error) : 'Connecting…')}</div>`;
 }

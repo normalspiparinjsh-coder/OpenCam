@@ -11,3 +11,5 @@ config.yaml
 .uv-bootstrap/
 events.db
 events.db-*
+tv.db
+tv.db-*
