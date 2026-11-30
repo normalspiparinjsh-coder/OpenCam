@@ -16,6 +16,7 @@ from . import config as cfgmod
 from .manager import Manager
 from .weather import Weather
 from .netstats import NetStats
+from .markets import Markets
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -81,6 +82,7 @@ def create_app(mgr: Manager) -> FastAPI:
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     weather = Weather()
     net = NetStats()
+    markets = Markets()
 
     @app.get("/", response_class=HTMLResponse)
     def index():
@@ -180,6 +182,18 @@ def create_app(mgr: Manager) -> FastAPI:
     def network():
         return net.snapshot()
 
+    @app.get("/api/markets")
+    async def get_markets():
+        m = mgr.get_raw().get("markets") or {}
+        out = {"crypto": [], "stocks": []}
+        try:
+            out["crypto"] = await asyncio.to_thread(markets.crypto, m.get("crypto", ["bitcoin", "ethereum"]),
+                                                    m.get("currency", "eur"))
+        except Exception as e:  # noqa: BLE001
+            out["crypto_error"] = type(e).__name__
+        out["stocks"] = await asyncio.to_thread(markets.stocks, m.get("stocks", ["AAPL", "NVDA"]))
+        return out
+
     @app.get("/api/geocode")
     async def geocode(q: str):
         if len(q.strip()) < 2:
@@ -225,6 +239,12 @@ def create_app(mgr: Manager) -> FastAPI:
         out = mgr.events.stats(midnight)
         out["since"] = max(midnight, mgr.events.counters_reset_ts())
         return out
+
+    @app.get("/api/daily")
+    def daily(days: int = 7):
+        import datetime as dt
+        start = dt.datetime.combine(dt.date.today() - dt.timedelta(days=max(1, min(days, 62)) - 1), dt.time())
+        return mgr.events.daily(start.timestamp())
 
     @app.post("/api/stats/reset")
     def stats_reset():

@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/icons.js"></script>
 <script src="/static/theme.js"></script>
-<script src="/static/weather.js"></script>
+<script src="/static/widgets.js"></script>
 </head>
 <body class="app">
 <header>
@@ -28,8 +28,6 @@
 
 <!-- Live -->
 <div class="view" id="tab-live">
- <div class="live-wrap">
- <div class="live-main">
   <div class="strip">
     <span>Today</span>
     <span id="today"></span>
@@ -43,12 +41,10 @@
     <button class="iconbtn" id="tvmode" title="Full screen (good for a TV)"></button>
     <button class="iconbtn" id="reset" title="Reset today's counters (keeps recordings and snapshots)"></button>
   </div>
-  <div id="stage"><div class="grid" id="grid"></div></div>
- </div>
- <aside class="widgets" id="widgets">
-   <div class="widget wx" id="w-weather"></div>
-   <div class="widget net" id="w-net"></div>
- </aside>
+ <div class="live-wrap">
+   <aside class="widgets left hidden" id="w-left"></aside>
+   <div class="live-main"><div id="stage"><div class="grid" id="grid"></div></div></div>
+   <aside class="widgets right" id="w-right"></aside>
  </div>
 </div>
 
@@ -126,10 +122,19 @@ themeButton($('theme-btn'));
 const wPref = localStorage.getItem('opencam.widgets');
 let widgetsOn = wPref === null ? true : wPref === '1';
 $('v-widgets').innerHTML = icon('panel-right', 16);
-function paintWidgets() { $('widgets').classList.toggle('hidden', !widgetsOn); $('v-widgets').classList.toggle('on', widgetsOn); fit(); }
+let widgetLayout = null;
+function paintWidgets() {
+  const has = (side) => (widgetLayout?.[side] ?? WIDGET_DEFAULTS[side]).length > 0;
+  $('w-left').classList.toggle('hidden', !widgetsOn || !has('left'));
+  $('w-right').classList.toggle('hidden', !widgetsOn || !has('right'));
+  $('v-widgets').classList.toggle('on', widgetsOn); fit();
+}
+fetch('/api/config').then(r => r.json()).then(r => {
+  widgetLayout = r.config.widgets || null;
+  mountWidgets(widgetLayout, $('w-left'), $('w-right')); paintWidgets();
+});
 $('v-widgets').onclick = () => { widgetsOn = !widgetsOn; localStorage.setItem('opencam.widgets', widgetsOn ? '1' : '0'); paintWidgets(); };
-renderWeather($('w-weather')); setInterval(() => renderWeather($('w-weather')), 10 * 60000);
-setInterval(() => { if (widgetsOn && !document.hidden) renderNetwork($('w-net'), cams.filter(c => c.online).length); }, 2000);
+
 
 // ---------- Home / Away ----------
 const modeBtns = document.querySelectorAll('#mode [data-mode]');
@@ -185,9 +190,10 @@ function makeTile(c) {
   const el = document.createElement('div');
   el.className = 'tile';
   el.innerHTML = `<img alt="">
-    <div class="off hidden">${icon('video-off', 28)}<span>Offline</span></div>
-    <div class="ov top"><span class="dot"></span><span class="name"></span><span class="rec hidden">REC</span><span class="ms"></span></div>
-    <div class="ov bot"></div>`;
+    <div class="off hidden">${icon('video-off', 30)}<span>Camera offline</span><small>Reconnecting automatically…</small></div>
+    <div class="ov top"><span class="glass"><span class="dot"></span><span class="name"></span></span><span class="rec glass hidden"><span class="pulse"></span>REC</span><span class="ms glass"></span></div>
+    <div class="ov bot"><span class="tags"></span><span class="act"><button title="Open full screen">${icon('maximize', 14)}</button></span></div>`;
+  el.querySelector('.act button').onclick = () => openCam(c.id);
   el.querySelector('img').src = streamUrl(c.id);
   el.querySelector('img').onclick = () => openCam(c.id);
   $('grid').appendChild(el);
@@ -212,7 +218,7 @@ async function refresh() {
       el.querySelector('.off').classList.toggle('hidden', c.online);
       el.querySelector('.rec').classList.toggle('hidden', !c.recording);
       el.querySelector('.ms').textContent = c.online ? `${c.infer_ms} ms` : '';
-      const bot = el.querySelector('.bot');
+      const bot = el.querySelector('.tags');
       const sig = JSON.stringify([c.objects, c.still]);
       if (bot.dataset.sig !== sig) {
         bot.dataset.sig = sig;

@@ -8,7 +8,8 @@ Open-source, Mac-native NVR for RTSP/IP cameras with on-device AI detection. No 
 - Recording on person detection (full-res stream, copied without re-encoding)
 - Telegram snapshot alerts with Home / Away modes
 - Events with snapshots, clips and a day timeline
-- HD preview on demand, weather widget, light / dark theme
+- HD preview on demand, light / dark theme
+- Widgets around the cameras: clocks, calendar, weather (Open-Meteo), network traffic, crypto (CoinGecko) and stocks (Yahoo Finance, unofficial, may be delayed)
 - Runs on Intel Macs (OpenVINO) and Apple Silicon (CoreML, MPS fallback)
 
 ## Quick start

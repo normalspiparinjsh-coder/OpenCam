@@ -30,7 +30,7 @@ function host(url) { const m = /@([^/:?]+)/.exec(url || '') || /:\/\/([^/:?]+)/.
 async function load() {
   const r = await (await fetch('/api/config')).json();
   cfg = r.config;
-  for (const k of ['detection', 'recording', 'alerts', 'stationary', 'storage', 'weather', 'web']) cfg[k] ??= {};
+  for (const k of ['detection', 'recording', 'alerts', 'stationary', 'storage', 'weather', 'web', 'markets']) cfg[k] ??= {};
   cfg.alerts.telegram ??= {}; cfg.cameras ??= [];
   saved = JSON.stringify(cfg);
   const env = r.env;
@@ -68,7 +68,15 @@ function render() {
   chips($('r-classes'), r.trigger_classes ?? ['person'], v => r.trigger_classes = v);
   chips($('t-classes'), t.classes ?? ['person'], v => t.classes = v);
   chips($('t-away'), t.away_classes ?? [], v => t.away_classes = v);
-  renderWeather();
+  renderWeatherSettings();
+  renderWidgetList();
+  const mk = cfg.markets;
+  const list = (id, key, def) => { const el = $(id); el.value = (mk[key] ?? def).join(', ');
+    el.oninput = () => { mk[key] = el.value.split(',').map(x => x.trim()).filter(Boolean); changed(); }; };
+  list('mk-crypto', 'crypto', ['bitcoin', 'ethereum']); list('mk-stocks', 'stocks', ['AAPL', 'NVDA']);
+  const cur = $('mk-cur'), paintCur = () => cur.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (mk.currency || 'eur')));
+  cur.querySelectorAll('button').forEach(b => b.onclick = () => { mk.currency = b.dataset.v; paintCur(); changed(); });
+  paintCur();
   const lan = $('web-lan'); lan.checked = cfg.web.host === '0.0.0.0';
   lan.onchange = () => { cfg.web.host = lan.checked ? '0.0.0.0' : '127.0.0.1'; changed(); };
   sw($('s-enabled'), s, 'enabled', true);
@@ -161,7 +169,7 @@ $('add-cam').onclick = () => {
 };
 
 // ---------- weather ----------
-function renderWeather() {
+function renderWeatherSettings() {
   const w = cfg.weather;
   sw($('w-enabled'), w, 'enabled', true);
   $('w-current').textContent = w.lat != null ? `Showing weather for ${w.label || w.name}` : 'No location set yet.';
@@ -184,7 +192,7 @@ $('w-search').oninput = () => {
         b.innerHTML = icon('map-pin', 13) + ' ' + esc(r.label);
         b.onclick = () => {
           Object.assign(cfg.weather, { name: r.name, label: r.label, lat: r.lat, lon: r.lon });
-          $('w-search').value = ''; box.classList.add('hidden'); renderWeather(); changed();
+          $('w-search').value = ''; box.classList.add('hidden'); renderWeatherSettings(); changed();
         };
         box.appendChild(b);
       }
@@ -192,6 +200,33 @@ $('w-search').oninput = () => {
     } catch (e) { box.classList.add('hidden'); }
   }, 300);
 };
+
+// ---------- widgets ----------
+function renderWidgetList() {
+  cfg.widgets ??= { left: [...WIDGET_DEFAULTS.left], right: [...WIDGET_DEFAULTS.right] };
+  const W = cfg.widgets; W.left ??= []; W.right ??= [];
+  // enabled first (left, then right, in order), then the disabled ones
+  const enabled = [...W.left.map(t => [t, 'left']), ...W.right.map(t => [t, 'right'])].filter(([t]) => WIDGET_TYPES[t]);
+  const off = Object.keys(WIDGET_TYPES).filter(t => !W.left.includes(t) && !W.right.includes(t)).map(t => [t, null]);
+  const box = $('wlist'); box.innerHTML = '';
+  for (const [t, side] of [...enabled, ...off]) {
+    const row = document.createElement('div');
+    row.className = 'wrow' + (side ? '' : ' off');
+    row.innerHTML = `<label class="switch"><input type="checkbox" ${side ? 'checked' : ''}><i></i></label>
+      <div class="nm">${icon(WIDGET_TYPES[t].icon, 15)} ${WIDGET_TYPES[t].title}</div>
+      ${side ? `<div class="seg"><button data-s="left" class="${side === 'left' ? 'on' : ''}">Left</button><button data-s="right" class="${side === 'right' ? 'on' : ''}">Right</button></div>
+      <div class="ord"><button data-d="-1" title="Move up">↑</button><button data-d="1" title="Move down">↓</button></div>` : ''}`;
+    const remove = () => { W.left = W.left.filter(x => x !== t); W.right = W.right.filter(x => x !== t); };
+    row.querySelector('input').onchange = (e) => { remove(); if (e.target.checked) W.right.push(t); renderWidgetList(); changed(); };
+    row.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { remove(); W[b.dataset.s].push(t); renderWidgetList(); changed(); });
+    row.querySelectorAll('[data-d]').forEach(b => b.onclick = () => {
+      const arr = W[side], i = arr.indexOf(t), j = i + Number(b.dataset.d);
+      if (j < 0 || j >= arr.length) return;
+      [arr[i], arr[j]] = [arr[j], arr[i]]; renderWidgetList(); changed();
+    });
+    box.appendChild(row);
+  }
+}
 
 // ---------- storage ----------
 const gb = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.round(b / 1e6) + ' MB';

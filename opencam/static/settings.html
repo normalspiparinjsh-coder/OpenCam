@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/icons.js"></script>
 <script src="/static/theme.js"></script>
+<script src="/static/widgets.js"></script>
 </head>
 <body>
 <header>
@@ -61,6 +62,20 @@
       <div class="row"><div class="lbl">Units</div><div class="ctl"><div class="seg" id="w-units">
         <button data-v="celsius">°C</button><button data-v="fahrenheit">°F</button></div></div></div>
       <p class="hint">Forecast from Open-Meteo (free, no account). Only the chosen location is sent.</p>
+    </div>
+  </div>
+
+  <!-- Widgets -->
+  <div class="card" id="widgets">
+    <div class="head"><h2 data-icon="panel-right">Widgets</h2></div>
+    <div class="body">
+      <p class="hint">Pick the widgets next to your cameras and which side they sit on. Use the arrows to change the order.</p>
+      <div class="wlist" id="wlist"></div>
+      <div class="row"><div class="lbl">Crypto</div><div class="ctl"><input type="text" id="mk-crypto" placeholder="bitcoin, ethereum, solana">
+        <p class="hint" style="margin-top:4px">CoinGecko names, comma separated.</p></div></div>
+      <div class="row"><div class="lbl">Stocks</div><div class="ctl"><input type="text" id="mk-stocks" placeholder="AAPL, NVDA, TSLA">
+        <p class="hint" style="margin-top:4px">Ticker symbols, comma separated. Prices may be delayed.</p></div></div>
+      <div class="row"><div class="lbl">Crypto currency</div><div class="ctl"><div class="seg" id="mk-cur"><button data-v="eur">EUR</button><button data-v="usd">USD</button></div></div></div>
     </div>
   </div>
 

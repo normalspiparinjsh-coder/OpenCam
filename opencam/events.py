@@ -88,6 +88,17 @@ class EventStore:
             r = self.db.execute("SELECT value FROM meta WHERE key='counters_reset'").fetchone()
         return float(r[0]) if r else 0.0
 
+    def daily(self, since: float) -> dict:
+        """{'YYYY-MM-DD': {cls: n}} in local time, since `since`."""
+        with self._lock:
+            rows = self.db.execute(
+                "SELECT date(ts, 'unixepoch', 'localtime') d, cls, COUNT(*) n FROM events WHERE ts>=? GROUP BY d, cls",
+                (since,)).fetchall()
+        out: dict = {}
+        for r in rows:
+            out.setdefault(r["d"], {})[r["cls"]] = r["n"]
+        return out
+
     def stats(self, since: float) -> dict:
         """Counts per camera/class and per hour since `since` (or the last counter reset)."""
         since = max(since, self.counters_reset_ts())

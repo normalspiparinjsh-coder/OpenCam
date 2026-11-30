@@ -1,0 +1,221 @@
+// OpenCam widgets. Each widget: { title, render(el), every (ms) }.
+// Which widgets show, and on which side, comes from config.yaml `widgets` (edited in Settings).
+const WIDGET_DEFAULTS = { left: [], right: ['clock_digital', 'weather', 'network'] };
+const WIDGET_TYPES = {
+  clock_digital: { title: 'Digital clock', icon: 'calendar-clock', every: 1000, render: renderDigitalClock },
+  clock_analog: { title: 'Analog clock', icon: 'calendar-clock', every: 1000, render: renderAnalogClock },
+  weather: { title: 'Weather', icon: 'cloud-sun', every: 10 * 60000, render: renderWeather },
+  calendar: { title: 'Calendar', icon: 'calendar-clock', every: 60000, render: renderCalendar },
+  network: { title: 'Network traffic', icon: 'wifi', every: 2000, render: (el) => renderNetwork(el) },
+  crypto: { title: 'Crypto', icon: 'activity', every: 120000, render: (el) => renderMarket(el, 'crypto') },
+  stocks: { title: 'Stocks', icon: 'activity', every: 120000, render: (el) => renderMarket(el, 'stocks') },
+};
+
+const _timers = [];
+function mountWidgets(layout, leftEl, rightEl) {
+  _timers.splice(0).forEach(clearInterval);
+  for (const [side, host] of [['left', leftEl], ['right', rightEl]]) {
+    host.innerHTML = '';
+    const list = (layout?.[side] ?? WIDGET_DEFAULTS[side]).filter(t => WIDGET_TYPES[t]);
+    host.classList.toggle('hidden', !list.length);
+    for (const t of list) {
+      const el = document.createElement('div');
+      el.className = 'widget';
+      host.appendChild(el);
+      const w = WIDGET_TYPES[t];
+      const tick = () => { if (!document.hidden) w.render(el); };
+      w.render(el);
+      _timers.push(setInterval(tick, w.every));
+    }
+  }
+}
+
+// ---------- clocks ----------
+const pad2 = (n) => String(n).padStart(2, '0');
+function renderDigitalClock(el) {
+  const d = new Date();
+  el.className = 'widget clock-d';
+  el.innerHTML = `<div class="cd-time">${pad2(d.getHours())}:${pad2(d.getMinutes())}<span>${pad2(d.getSeconds())}</span></div>
+    <div class="cd-date">${d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}</div>`;
+}
+function renderAnalogClock(el) {
+  const d = new Date(), s = d.getSeconds(), m = d.getMinutes() + s / 60, h = (d.getHours() % 12) + m / 60;
+  if (!el.querySelector('svg.ca')) {
+    let marks = '';
+    for (let i = 0; i < 60; i++) {
+      const a = i * 6 * Math.PI / 180, big = i % 5 === 0, r1 = big ? 40 : 43;
+      marks += `<line x1="${50 + r1 * Math.sin(a)}" y1="${50 - r1 * Math.cos(a)}" x2="${50 + 46 * Math.sin(a)}" y2="${50 - 46 * Math.cos(a)}" class="${big ? 'mk big' : 'mk'}"/>`;
+    }
+    let nums = '';
+    for (let i = 1; i <= 12; i++) {
+      const a = i * 30 * Math.PI / 180;
+      nums += `<text x="${50 + 33 * Math.sin(a)}" y="${50 - 33 * Math.cos(a) + 3.6}">${i}</text>`;
+    }
+    el.className = 'widget clock-a';
+    el.innerHTML = `<svg class="ca" viewBox="0 0 100 100">${marks}${nums}
+      <line class="hh" x1="50" y1="50" x2="50" y2="27"/><line class="mh" x1="50" y1="50" x2="50" y2="14"/>
+      <line class="sh" x1="50" y1="58" x2="50" y2="10"/><circle cx="50" cy="50" r="2.2" class="cc"/><circle cx="50" cy="50" r="1" class="cs"/></svg>
+      <div class="ca-date"></div>`;
+  }
+  const rot = (sel, deg) => el.querySelector(sel).setAttribute('transform', `rotate(${deg} 50 50)`);
+  rot('.hh', h * 30); rot('.mh', m * 6); rot('.sh', s * 6);
+  el.querySelector('.ca-date').textContent = d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+// ---------- calendar (month / week with detections) ----------
+let calView = localStorage.getItem('opencam.cal') || 'month';
+async function renderCalendar(el) {
+  const now = new Date(), y = now.getFullYear(), mo = now.getMonth(), today = now.getDate();
+  const head = `<div class="cal-head"><span class="cal-m">${now.toLocaleDateString([], { month: 'long' }).toUpperCase()}</span>
+    <div class="seg sm"><button data-v="month" class="${calView === 'month' ? 'on' : ''}">Month</button><button data-v="week" class="${calView === 'week' ? 'on' : ''}">Week</button></div></div>`;
+  let body = '';
+  const firstDow = (new Date(y, mo, 1).getDay() + 6) % 7;  // Monday first
+  const dows = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  if (calView === 'month') {
+    const days = new Date(y, mo + 1, 0).getDate();
+    body = '<div class="cal-grid">' + dows.map(d => `<b>${d}</b>`).join('') + '<span></span>'.repeat(firstDow);
+    for (let i = 1; i <= days; i++) body += `<span class="${i === today ? 'today' : ''}">${i}</span>`;
+    body += '</div>';
+  } else {
+    let daily = {};
+    try { daily = await (await fetch('/api/daily?days=7')).json(); } catch (e) {}
+    const monday = new Date(y, mo, today - ((now.getDay() + 6) % 7));
+    body = '<div class="cal-week">';
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday); d.setDate(monday.getDate() + i);
+      const key = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+      const c = daily[key] || {}, n = Object.values(c).reduce((a, b) => a + b, 0);
+      const isToday = d.toDateString() === now.toDateString();
+      body += `<div class="${isToday ? 'today' : ''} ${d > now ? 'future' : ''}" title="${Object.entries(c).map(([k, v]) => `${k} ${v}`).join(', ') || 'No detections'}">
+        <b>${dows[i]}</b><span>${d.getDate()}</span><i style="--h:${Math.min(100, n * 4)}%"></i><em>${d > now ? '' : n}</em></div>`;
+    }
+    body += '</div><div class="cal-note">Detections per day</div>';
+  }
+  el.className = 'widget cal';
+  el.innerHTML = head + body;
+  el.querySelectorAll('.cal-head [data-v]').forEach(b => b.onclick = () => {
+    calView = b.dataset.v; localStorage.setItem('opencam.cal', calView); renderCalendar(el);
+  });
+}
+
+// ---------- weather ----------
+const WMO = (code, day) => {
+  const d = day !== 0;
+  if (code === 0) return ['Clear', d ? 'sun' : 'moon', 'clear'];
+  if (code <= 2) return [code === 1 ? 'Mostly Clear' : 'Partly Cloudy', d ? 'cloud-sun' : 'cloud-moon', code === 1 ? 'clear' : 'cloudy'];
+  if (code === 3) return ['Cloudy', 'cloud', 'cloudy'];
+  if (code <= 48) return ['Fog', 'cloud-fog', 'cloudy'];
+  if (code <= 57) return ['Drizzle', 'cloud-drizzle', 'rain'];
+  if (code <= 67) return ['Rain', 'cloud-rain', 'rain'];
+  if (code <= 77) return ['Snow', 'cloud-snow', 'snow'];
+  if (code <= 82) return ['Showers', 'cloud-rain', 'rain'];
+  if (code <= 86) return ['Snow Showers', 'cloud-snow', 'snow'];
+  return ['Thunderstorms', 'cloud-lightning', 'rain'];
+};
+async function renderWeather(el) {
+  let wx;
+  try {
+    const r = await fetch('/api/weather');
+    wx = await r.json();
+    if (!r.ok) throw new Error(wx.detail || 'unavailable');
+  } catch (e) {
+    el.className = 'widget wx cloudy';
+    el.innerHTML = `<div class="wx-city">Weather</div><div class="wx-msg">Can't reach the weather service right now.</div>`;
+    return;
+  }
+  if (!wx.configured) {
+    el.className = 'widget wx clear';
+    el.innerHTML = `<div class="wx-city">Weather</div><div class="wx-msg">Choose your location to see the forecast.</div>
+      <a class="wx-set" href="/settings#weather">${icon('map-pin', 13)} Set location</a>`;
+    return;
+  }
+  const d = wx.data, c = d.current, dl = d.daily, h = d.hourly;
+  const [label, ic, kind] = WMO(c.weather_code, c.is_day);
+  const T = (v) => Math.round(v) + '°', hm = (iso) => iso.slice(11, 16);
+  const nowIdx = Math.max(0, h.time.findIndex(t => t.slice(0, 13) === c.time.slice(0, 13)));
+  const hours = [];
+  for (let i = 0; i < 6 && nowIdx + i < h.time.length; i++) {
+    const j = nowIdx + i, [, hic] = WMO(h.weather_code[j], h.is_day[j]), p = h.precipitation_probability?.[j] ?? 0;
+    hours.push(`<div class="wx-h"><span>${i ? hm(h.time[j]).slice(0, 2) : 'Now'}</span>${icon(hic, 18)}<span class="wx-p">${p >= 20 ? p + '%' : ''}</span><b>${T(h.temperature_2m[j])}</b></div>`);
+  }
+  el.className = `widget wx ${kind}${c.is_day ? '' : ' night'}`;
+  el.innerHTML = `
+    <div class="wx-top">
+      <div><div class="wx-city">${esc(wx.name)} ${icon('navigation', 11)}</div><div class="wx-temp">${T(c.temperature_2m)}</div></div>
+      <div class="wx-right">${icon(ic, 26)}<div class="wx-cond">${label}</div><div class="wx-hl">H:${T(dl.temperature_2m_max[0])} L:${T(dl.temperature_2m_min[0])}</div></div>
+    </div>
+    <div class="wx-hours">${hours.join('')}</div>
+    <div class="wx-facts">
+      <div><span>${icon('thermometer', 12)} Feels like</span><b>${T(c.apparent_temperature)}</b></div>
+      <div><span>${icon('wind', 12)} Wind</span><b>${Math.round(c.wind_speed_10m)} km/h</b></div>
+      <div><span>${icon('droplets', 12)} Humidity</span><b>${c.relative_humidity_2m}%</b></div>
+      <div><span>${icon('umbrella', 12)} Rain today</span><b>${dl.precipitation_probability_max?.[0] ?? 0}%</b></div>
+      <div><span>${icon('sunrise', 12)} Sunrise</span><b>${hm(dl.sunrise[0])}</b></div>
+      <div><span>${icon('sunset', 12)} Sunset</span><b>${hm(dl.sunset[0])}</b></div>
+    </div>`;
+}
+
+// ---------- network ----------
+const fmtRate = (b) => b >= 1e6 ? [(b / 1e6).toFixed(b >= 1e8 ? 0 : 1), 'Mb/s'] : [(b / 1e3).toFixed(0), 'kb/s'];
+function smoothPath(vals, max, W, H) {
+  if (vals.length < 2) return '';
+  const step = W / (vals.length - 1), pts = vals.map((v, i) => [i * step, H - (v / max) * (H - 4) - 2]);
+  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], cx = (x0 + x1) / 2;
+    d += ` C${cx.toFixed(1)},${y0.toFixed(1)} ${cx.toFixed(1)},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+  }
+  return d;
+}
+async function renderNetwork(el) {
+  let n;
+  try { n = await (await fetch('/api/network')).json(); } catch (e) { return; }
+  const s = n.samples.slice(-120), rx = s.map(x => x[1]), tx = s.map(x => x[2]);
+  const max = Math.max(1e5, ...rx, ...tx) * 1.15, W = 260, H = 64;
+  const rxL = smoothPath(rx, max, W, H), txL = smoothPath(tx, max, W, H);
+  const [rv, ru] = fmtRate(n.rx_bps), [tv, tu] = fmtRate(n.tx_bps);
+  const live = (typeof cams !== 'undefined') ? cams.filter(c => c.online).length : 0;
+  el.className = 'widget net';
+  el.innerHTML = `
+    <div class="w-title">${icon('wifi', 13)} Network</div>
+    <div class="net-nums">
+      <div><span class="net-k rx">${icon('arrow-down', 12)} Down</span><b>${rv}</b><i>${ru}</i></div>
+      <div><span class="net-k tx">${icon('arrow-up', 12)} Up</span><b>${tv}</b><i>${tu}</i></div>
+    </div>
+    <svg class="net-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <defs><linearGradient id="rxg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a84ff" stop-opacity=".35"/><stop offset="1" stop-color="#0a84ff" stop-opacity="0"/></linearGradient></defs>
+      ${rxL ? `<path d="${rxL} L${W},${H} L0,${H} Z" fill="url(#rxg)"/><path d="${rxL}" fill="none" stroke="#0a84ff" stroke-width="1.8"/>` : ''}
+      ${txL ? `<path d="${txL}" fill="none" stroke="#ff9f0a" stroke-width="1.5"/>` : ''}
+    </svg>
+    <div class="net-foot"><span>Last 2 min</span><span>${n.ip ? esc(n.ip) + ' · ' : ''}${live} cam${live === 1 ? '' : 's'} live</span></div>`;
+}
+
+// ---------- crypto / stocks (Apple Stocks look) ----------
+let _markets = null, _marketsAt = 0;
+async function marketData() {
+  if (!_markets || Date.now() - _marketsAt > 110000) {
+    try { _markets = await (await fetch('/api/markets')).json(); _marketsAt = Date.now(); } catch (e) {}
+  }
+  return _markets || { crypto: [], stocks: [] };
+}
+function spark(vals, up) {
+  if (vals.length < 2) return '';
+  const min = Math.min(...vals), max = Math.max(...vals), W = 60, H = 24, span = (max - min) || 1;
+  const pts = vals.map((v, i) => `${(i / (vals.length - 1) * W).toFixed(1)},${(H - 2 - (v - min) / span * (H - 4)).toFixed(1)}`).join(' ');
+  return `<svg class="mk-spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${up ? '#30d158' : '#ff453a'}" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
+}
+const money = (v, cur) => {
+  const digits = v >= 1000 ? 0 : v >= 1 ? 2 : 4;
+  try { return new Intl.NumberFormat([], { style: 'currency', currency: cur || 'USD', maximumFractionDigits: digits, minimumFractionDigits: digits }).format(v); }
+  catch (e) { return v.toFixed(digits); }
+};
+async function renderMarket(el, kind) {
+  const data = await marketData(), rows = data[kind] || [];
+  el.className = 'widget mk';
+  el.innerHTML = `<div class="w-title">${icon('activity', 13)} ${kind === 'crypto' ? 'Crypto' : 'Stocks'}</div>` +
+    (rows.length ? rows.map(r => {
+      const up = r.change >= 0;
+      return `<div class="mk-row"><div class="mk-n"><b>${esc(r.symbol)}</b><span>${esc(r.name)}</span></div>${spark(r.spark, up)}
+        <div class="mk-p"><b>${money(r.price, r.currency)}</b><span class="${up ? 'up' : 'down'}">${up ? '+' : ''}${r.change.toFixed(2)}%</span></div></div>`;
+    }).join('') : `<div class="hint" style="padding:8px 0">${data[kind + '_error'] ? 'Prices unavailable right now.' : 'Pick symbols in Settings → Widgets.'}</div>`);
+}
