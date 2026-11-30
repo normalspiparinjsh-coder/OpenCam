@@ -14,6 +14,7 @@ let cfg = null, saved = '', openCam = null;
 
 document.querySelectorAll('[data-icon]').forEach(el => el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon, 16)));
 $('settings-btn').innerHTML = icon('settings', 18);
+themeButton($('theme-btn'));
 $('z-close').innerHTML = icon('x', 18);
 
 function changed() {
@@ -29,7 +30,7 @@ function host(url) { const m = /@([^/:?]+)/.exec(url || '') || /:\/\/([^/:?]+)/.
 async function load() {
   const r = await (await fetch('/api/config')).json();
   cfg = r.config;
-  for (const k of ['detection', 'recording', 'alerts', 'stationary', 'storage']) cfg[k] ??= {};
+  for (const k of ['detection', 'recording', 'alerts', 'stationary', 'storage', 'weather', 'web']) cfg[k] ??= {};
   cfg.alerts.telegram ??= {}; cfg.cameras ??= [];
   saved = JSON.stringify(cfg);
   const env = r.env;
@@ -66,6 +67,10 @@ function render() {
   pick();
   chips($('r-classes'), r.trigger_classes ?? ['person'], v => r.trigger_classes = v);
   chips($('t-classes'), t.classes ?? ['person'], v => t.classes = v);
+  chips($('t-away'), t.away_classes ?? [], v => t.away_classes = v);
+  renderWeather();
+  const lan = $('web-lan'); lan.checked = cfg.web.host === '0.0.0.0';
+  lan.onchange = () => { cfg.web.host = lan.checked ? '0.0.0.0' : '127.0.0.1'; changed(); };
   sw($('s-enabled'), s, 'enabled', true);
   num('st-gb', cfg.storage, 'max_gb', 50); num('st-days', cfg.storage, 'max_days', 14);
   // advanced
@@ -153,6 +158,39 @@ $('add-cam').onclick = () => {
   const base = `rtsp://\${CAM_USER}:\${CAM_PASS}@${ip.trim()}:554`;
   cfg.cameras.push({ id, name, main_url: base + m, sub_url: base + s, enabled: true, record: true, alert: true, zones: [] });
   openCam = id; renderCams(); changed();
+};
+
+// ---------- weather ----------
+function renderWeather() {
+  const w = cfg.weather;
+  sw($('w-enabled'), w, 'enabled', true);
+  $('w-current').textContent = w.lat != null ? `Showing weather for ${w.label || w.name}` : 'No location set yet.';
+  const units = $('w-units');
+  const paint = () => units.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (w.units || 'celsius')));
+  units.querySelectorAll('button').forEach(b => b.onclick = () => { w.units = b.dataset.v; paint(); changed(); });
+  paint();
+}
+let geoTimer = null;
+$('w-search').oninput = () => {
+  clearTimeout(geoTimer);
+  const q = $('w-search').value.trim(), box = $('w-results');
+  if (q.length < 2) { box.classList.add('hidden'); return; }
+  geoTimer = setTimeout(async () => {
+    try {
+      const rows = await (await fetch('/api/geocode?q=' + encodeURIComponent(q))).json();
+      box.innerHTML = '';
+      for (const r of rows) {
+        const b = document.createElement('button');
+        b.innerHTML = icon('map-pin', 13) + ' ' + esc(r.label);
+        b.onclick = () => {
+          Object.assign(cfg.weather, { name: r.name, label: r.label, lat: r.lat, lon: r.lon });
+          $('w-search').value = ''; box.classList.add('hidden'); renderWeather(); changed();
+        };
+        box.appendChild(b);
+      }
+      box.classList.toggle('hidden', !rows.length);
+    } catch (e) { box.classList.add('hidden'); }
+  }, 300);
 };
 
 // ---------- storage ----------

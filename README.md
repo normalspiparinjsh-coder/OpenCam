@@ -6,7 +6,9 @@ Open-source, Mac-native NVR for RTSP/IP cameras with on-device AI detection. No 
 - Person, car and pet detection (YOLO11n / YOLOv8n)
 - Zones with live occupancy and entry counters
 - Recording on person detection (full-res stream, copied without re-encoding)
-- Telegram snapshot alerts
+- Telegram snapshot alerts with Home / Away modes
+- Events with snapshots, clips and a day timeline
+- HD preview on demand, weather widget, light / dark theme
 - Runs on Intel Macs (OpenVINO) and Apple Silicon (CoreML, MPS fallback)
 
 ## Quick start
@@ -49,6 +51,12 @@ Zones are polygons in normalized coordinates (0..1). An object counts as inside 
 3. Open `https://api.telegram.org/bot<TOKEN>/getUpdates` and copy `"chat":{"id": ...}`.
 4. Put both in `.env` as `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
 5. Test it with `./run.sh --test-telegram`.
+
+## Watching on a TV
+
+- **AirPlay:** mirror the Mac to an Apple TV or an AirPlay TV, open OpenCam and press the full-screen button.
+- **Chromecast / Google TV:** in Chrome, use the ⋮ menu, then Cast, then Cast tab.
+- **TV browser:** enable Settings → Advanced → Other devices, restart, then open `http://<your-mac-ip>:8080` on the TV. There is no login yet, so only on a network you trust.
 
 ## Performance
 

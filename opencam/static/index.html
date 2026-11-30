@@ -6,6 +6,8 @@
 <title>OpenCam</title>
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/icons.js"></script>
+<script src="/static/theme.js"></script>
+<script src="/static/weather.js"></script>
 </head>
 <body class="app">
 <header>
@@ -16,7 +18,10 @@
     <button data-tab="recs">Recordings</button>
   </nav>
   <div class="hdr-right">
+    <div class="mode" id="mode" title="Home: only the alerts you picked. Away: every detection goes to Telegram.">
+      <button data-mode="home"></button><button data-mode="away" class="away"></button></div>
     <a class="pill" id="storage" href="/settings#storage" title="Disk used by recordings and snapshots"></a>
+    <button class="iconbtn" id="theme-btn"></button>
     <a class="iconbtn" href="/settings" title="Settings" id="settings-btn"></a>
   </div>
 </header>
@@ -28,9 +33,13 @@
     <span id="today"></span>
     <svg class="spark" id="spark" viewBox="0 0 150 22" preserveAspectRatio="none"></svg>
     <span class="grow"></span>
+    <button class="wx-mini hidden" id="wx"></button>
+    <span class="sep"></span>
+    <button class="iconbtn" id="v-hq" title="High quality preview (main stream, uses more CPU)"></button>
     <button class="iconbtn" id="v-boxes" title="Show detection boxes"></button>
     <button class="iconbtn" id="v-zones" title="Show zones"></button>
     <span class="sep"></span>
+    <button class="iconbtn" id="tvmode" title="Full screen (good for a TV)"></button>
     <button class="iconbtn" id="reset" title="Reset today's counters (keeps recordings and snapshots)"></button>
   </div>
   <div id="stage"><div class="grid" id="grid"></div></div>
@@ -41,6 +50,10 @@
   <div class="filters">
     <select id="f-cam"><option value="">All cameras</option></select>
     <select id="f-cls"><option value="">All objects</option></select>
+  </div>
+  <div class="tl-card">
+    <div class="tl-head"><button class="iconbtn" id="ev-prev" title="Previous day">‹</button><span id="ev-day"></span><button class="iconbtn" id="ev-next" title="Next day">›</button></div>
+    <div id="ev-tls"></div>
   </div>
   <div class="gallery" id="gallery"></div>
   <div style="text-align:center;margin:16px"><button class="btn" id="more">Load more</button></div>
@@ -56,6 +69,8 @@
   <div class="modal-box wide">
     <div class="modal-head"><h2 id="fs-title"></h2><button class="iconbtn" data-close="fs"></button></div>
     <img id="fs-img" class="fs-img" alt="">
+    <div class="tl-head"><button class="iconbtn" id="fs-prev" title="Previous day">‹</button><span id="fs-day"></span><button class="iconbtn" id="fs-next" title="Next day">›</button><span class="grow"></span><span class="hint" id="fs-count"></span></div>
+    <div id="fs-tl"></div>
     <div class="modal-sub">Recent events</div>
     <div class="gallery small" id="fs-events"></div>
   </div>
@@ -96,13 +111,28 @@ $('settings-btn').innerHTML = icon('settings', 18);
 $('reset').innerHTML = icon('rotate-ccw', 16);
 $('v-boxes').innerHTML = icon('square-dashed', 16) + 'Boxes';
 $('v-zones').innerHTML = icon('shapes', 16) + 'Zones';
+$('v-hq').innerHTML = icon('tv', 16) + 'HD';
+$('tvmode').innerHTML = icon('maximize', 16);
+$('tvmode').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+themeButton($('theme-btn'));
+loadWeather($('wx')); setInterval(() => loadWeather($('wx')), 10 * 60000);
+
+// ---------- Home / Away ----------
+const modeBtns = document.querySelectorAll('#mode [data-mode]');
+modeBtns[0].innerHTML = icon('house', 14) + 'Home';
+modeBtns[1].innerHTML = icon('plane', 14) + 'Away';
+function paintMode(m) { modeBtns.forEach(b => b.classList.toggle('on', b.dataset.mode === m)); }
+modeBtns.forEach(b => b.onclick = async () => {
+  paintMode(b.dataset.mode);
+  await fetch('/api/mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: b.dataset.mode }) });
+});
 document.querySelectorAll('[data-close]').forEach(b => { b.innerHTML = icon('x', 18); b.onclick = () => closeModal(b.dataset.close); });
 
 // ---------- tabs ----------
 function tab(name) {
   document.querySelectorAll('nav [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
   for (const t of ['live', 'events', 'recs']) $('tab-' + t).classList.toggle('hidden', t !== name);
-  if (name === 'events') loadEvents(true);
+  if (name === 'events') { loadEvents(true); drawEventTimelines(); }
   if (name === 'recs') loadRecs();
   if (name === 'live') fit();
   history.replaceState(null, '', name === 'live' ? '/' : '#' + name);
@@ -110,15 +140,15 @@ function tab(name) {
 document.querySelectorAll('nav [data-tab]').forEach(b => b.onclick = () => tab(b.dataset.tab));
 
 // ---------- view toggles ----------
-const view = JSON.parse(localStorage.getItem('opencam.view') || '{"boxes":true,"zones":true}');
-function streamUrl(id) { return `/stream/${encodeURIComponent(id)}?boxes=${+view.boxes}&zones=${+view.zones}`; }
-for (const k of ['boxes', 'zones']) {
+const view = Object.assign({ boxes: true, zones: true, hq: false }, JSON.parse(localStorage.getItem('opencam.view') || '{}'));
+function streamUrl(id, hq = view.hq) { return `/stream/${encodeURIComponent(id)}?boxes=${+view.boxes}&zones=${+view.zones}&hq=${+hq}`; }
+for (const k of ['boxes', 'zones', 'hq']) {
   const b = $('v-' + k); b.classList.toggle('on', view[k]);
   b.onclick = () => {
     view[k] = !view[k]; b.classList.toggle('on', view[k]);
     localStorage.setItem('opencam.view', JSON.stringify(view));
     for (const [id, t] of Object.entries(tiles)) t.querySelector('img').src = streamUrl(id);
-    if (fsCam) $('fs-img').src = streamUrl(fsCam);
+    if (fsCam) $('fs-img').src = streamUrl(fsCam, true);
   };
 }
 
@@ -154,6 +184,7 @@ async function refresh() {
   try {
     const s = await (await fetch('/api/status')).json();
     cams = s.cameras;
+    paintMode(s.info.mode || 'home');
     const ids = new Set(cams.map(c => c.id));
     let changed = false;
     for (const id of Object.keys(tiles)) if (!ids.has(id)) { tiles[id].remove(); delete tiles[id]; changed = true; }
@@ -307,10 +338,62 @@ function openClip(cam, file) {
   $('viewer').classList.remove('hidden');
 }
 
+// ---------- day timeline ----------
+const dayStart = (offset) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + offset); return d.getTime() / 1000; };
+const dayLabel = (offset) => offset === 0 ? 'Today' : offset === -1 ? 'Yesterday' :
+  new Date(dayStart(offset) * 1000).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+async function dayEvents(camera, offset) {
+  const q = new URLSearchParams({ since: dayStart(offset), before: dayStart(offset + 1), limit: 500 });
+  if (camera) q.set('camera', camera);
+  return (await fetch('/api/events?' + q)).json();
+}
+// One 24h bar: hour grid, a marker per event (colour = object), "now" line, click a marker to open it.
+function timeline(rows, offset, label) {
+  const start = dayStart(offset), el = document.createElement('div');
+  el.className = 'tl';
+  let html = label ? `<div class="tl-label">${esc(label)}</div>` : '';
+  html += '<div class="tl-bar">';
+  for (let h = 0; h <= 24; h += 3) html += `<span class="tl-hour" style="left:${h / 24 * 100}%">${h < 24 ? String(h).padStart(2, '0') : ''}</span>`;
+  if (offset === 0) html += `<span class="tl-now" style="left:${(Date.now() / 1000 - start) / 864}%"></span>`;
+  html += '</div>';
+  el.innerHTML = html;
+  const bar = el.querySelector('.tl-bar');
+  for (const e of rows) {
+    const m = document.createElement('button');
+    m.className = 'tl-ev';
+    m.style.left = ((e.ts - start) / 864) + '%';
+    m.style.background = CLS_COLOR[e.cls] || '#8b8b92';
+    m.title = `${cap(e.cls)} · ${new Date(e.ts * 1000).toLocaleTimeString()}${e.recording ? ' · clip' : ''}`;
+    if (e.recording) m.classList.add('clip');
+    m.onclick = () => openViewer(e);
+    bar.appendChild(m);
+  }
+  return el;
+}
+let fsOffset = 0, evOffset = 0;
+async function drawCamTimeline() {
+  const rows = await dayEvents(fsCam, fsOffset);
+  $('fs-day').textContent = dayLabel(fsOffset);
+  $('fs-next').disabled = fsOffset >= 0;
+  $('fs-count').textContent = `${rows.length} event${rows.length === 1 ? '' : 's'}`;
+  $('fs-tl').replaceChildren(timeline(rows, fsOffset));
+}
+$('fs-prev').onclick = () => { fsOffset--; drawCamTimeline(); };
+$('fs-next').onclick = () => { if (fsOffset < 0) { fsOffset++; drawCamTimeline(); } };
+async function drawEventTimelines() {
+  const rows = await dayEvents(null, evOffset);
+  $('ev-day').textContent = dayLabel(evOffset);
+  $('ev-next').disabled = evOffset >= 0;
+  const box = $('ev-tls'); box.innerHTML = '';
+  for (const c of cams) box.appendChild(timeline(rows.filter(r => r.camera === c.id), evOffset, c.name));
+}
+$('ev-prev').onclick = () => { evOffset--; drawEventTimelines(); };
+$('ev-next').onclick = () => { if (evOffset < 0) { evOffset++; drawEventTimelines(); } };
+
 async function openCam(id) {
-  fsCam = id;
+  fsCam = id; fsOffset = 0; drawCamTimeline();
   $('fs-title').innerHTML = icon('camera', 18) + ' ' + esc(camName(id));
-  $('fs-img').src = streamUrl(id);
+  $('fs-img').src = streamUrl(id, true);  // full screen always uses the HD stream
   $('fs').classList.remove('hidden');
   const rows = await (await fetch(`/api/events?camera=${encodeURIComponent(id)}&limit=12`)).json();
   $('fs-events').innerHTML = rows.length ? '' : '<div class="hint">No events yet.</div>';

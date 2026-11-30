@@ -6,12 +6,13 @@
 <title>OpenCam · Settings</title>
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/icons.js"></script>
+<script src="/static/theme.js"></script>
 </head>
 <body>
 <header>
   <div class="logo">Open<span>Cam</span></div>
   <nav><a href="/">Live</a><a href="/#events">Events</a><a href="/#recordings">Recordings</a></nav>
-  <div class="hdr-right"><a class="iconbtn on" href="/settings" title="Settings" id="settings-btn"></a></div>
+  <div class="hdr-right"><button class="iconbtn" id="theme-btn"></button><a class="iconbtn on" href="/settings" title="Settings" id="settings-btn"></a></div>
 </header>
 
 <div class="page">
@@ -40,10 +41,26 @@
     <div class="head"><h2 data-icon="film">Recording &amp; alerts</h2></div>
     <div class="body">
       <div class="row"><div class="lbl">Record when it sees</div><div class="ctl chips" id="r-classes"></div></div>
-      <div class="row"><div class="lbl">Telegram alert for</div><div class="ctl chips" id="t-classes"></div></div>
+      <div class="row"><div class="lbl" data-icon="house"> At home, alert for</div><div class="ctl chips" id="t-classes"></div></div>
+      <div class="row"><div class="lbl" data-icon="plane"> Away, alert for</div><div class="ctl"><div class="chips" id="t-away"></div>
+        <p class="hint" style="margin-top:6px">None ticked = everything that's detected. Switch Home / Away at the top of the live page.</p></div></div>
       <div class="row"><div class="lbl">Ignore still objects</div><div class="ctl">
         <label class="switch"><input type="checkbox" id="s-enabled"><i></i><span class="hint">Parked cars and other things that don't move won't trigger anything.</span></label></div></div>
       <p class="hint" id="t-env"></p>
+    </div>
+  </div>
+
+  <!-- Weather -->
+  <div class="card" id="weather">
+    <div class="head"><h2 data-icon="cloud-sun">Weather</h2><label class="switch"><input type="checkbox" id="w-enabled"><i></i></label></div>
+    <div class="body">
+      <div class="row"><div class="lbl">Location</div><div class="ctl">
+        <input type="text" id="w-search" placeholder="Search a city, e.g. Riga" autocomplete="off">
+        <div class="geo-results hidden" id="w-results"></div>
+        <p class="hint" id="w-current" style="margin-top:6px"></p></div></div>
+      <div class="row"><div class="lbl">Units</div><div class="ctl"><div class="seg" id="w-units">
+        <button data-v="celsius">°C</button><button data-v="fahrenheit">°F</button></div></div></div>
+      <p class="hint">Forecast from Open-Meteo (free, no account). Only the chosen location is sent.</p>
     </div>
   </div>
 
@@ -75,6 +92,8 @@
       <div class="row"><div class="lbl">Still after</div><div class="ctl row" style="gap:8px"><input type="number" id="s-sec" min="5" max="600" style="width:90px"><span class="hint">seconds without moving</span></div></div>
       <div class="row"><div class="lbl">Telegram alerts</div><div class="ctl"><label class="switch"><input type="checkbox" id="t-enabled"><i></i></label></div></div>
       <div class="row"><div class="lbl">Recording</div><div class="ctl"><label class="switch"><input type="checkbox" id="r-enabled"><i></i></label></div></div>
+      <div class="row"><div class="lbl">Other devices</div><div class="ctl"><label class="switch"><input type="checkbox" id="web-lan"><i></i>
+        <span class="hint">Open OpenCam from a TV, phone or other computer on your Wi-Fi. There is no login yet, so only on a network you trust. Needs a restart of OpenCam.</span></label></div></div>
     </div></div>
   </details>
 </div>

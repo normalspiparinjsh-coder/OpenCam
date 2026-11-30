@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import config as cfgmod
 from .manager import Manager
+from .weather import Weather
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -77,6 +78,7 @@ def _validate(raw: dict) -> None:
 def create_app(mgr: Manager) -> FastAPI:
     app = FastAPI(title="OpenCam")
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    weather = Weather()
 
     @app.get("/", response_class=HTMLResponse)
     def index():
@@ -100,6 +102,10 @@ def create_app(mgr: Manager) -> FastAPI:
     async def put_config(raw: dict = Body(...)):
         old = mgr.get_raw()
         new = _unmask(raw, old)
+        # Home/Away is switched on the live page; never let a stale settings tab overwrite it.
+        old_mode = ((old.get("alerts") or {}).get("telegram") or {}).get("mode")
+        if old_mode:
+            new.setdefault("alerts", {}).setdefault("telegram", {})["mode"] = old_mode
         try:
             _validate(new)
         except ValueError as e:
@@ -147,6 +153,36 @@ def create_app(mgr: Manager) -> FastAPI:
             raise HTTPException(503, "No frame yet")
         return Response(jpg, media_type="image/jpeg")
 
+    @app.post("/api/mode")
+    def set_mode(body: dict = Body(...)):
+        mode = body.get("mode")
+        if mode not in ("home", "away"):
+            raise HTTPException(400, "mode must be home or away")
+        mgr.set_mode(mode)
+        return {"mode": mode}
+
+    @app.get("/api/weather")
+    async def get_weather():
+        w = (mgr.get_raw().get("weather") or {})
+        if not w.get("enabled", True) or w.get("lat") is None:
+            return {"configured": False}
+        try:
+            data = await asyncio.to_thread(weather.get, float(w["lat"]), float(w["lon"]),
+                                           w.get("units", "celsius"))
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(502, f"Weather unavailable: {type(e).__name__}")
+        return {"configured": True, "name": w.get("name", ""), "units": w.get("units", "celsius"),
+                "data": data}
+
+    @app.get("/api/geocode")
+    async def geocode(q: str):
+        if len(q.strip()) < 2:
+            return []
+        try:
+            return await asyncio.to_thread(Weather.search, q.strip())
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(502, f"Search failed: {type(e).__name__}")
+
     @app.get("/api/storage")
     def storage(fresh: int = 0):
         return mgr.storage.usage(fresh=bool(fresh))
@@ -157,14 +193,14 @@ def create_app(mgr: Manager) -> FastAPI:
         return {"deleted": n, "usage": mgr.storage.usage(fresh=True)}
 
     @app.get("/stream/{cam_id}")
-    async def stream(cam_id: str, boxes: int = 1, zones: int = 1):
+    async def stream(cam_id: str, boxes: int = 1, zones: int = 1, hq: int = 0):
         if cam_id not in mgr.workers:
             raise HTTPException(404)
 
         async def gen():
             while True:
                 w = mgr.workers.get(cam_id)  # survives a settings reload
-                jpg = w.render(bool(boxes), bool(zones)) if w else None
+                jpg = await asyncio.to_thread(w.render, bool(boxes), bool(zones), bool(hq)) if w else None
                 if jpg:
                     yield (b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n")
                 await asyncio.sleep(0.1)

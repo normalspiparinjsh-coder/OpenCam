@@ -29,6 +29,10 @@ class CameraWorker:
         self.memory = memory or ObjectMemory(cfg.raw_stationary)
         self._last_event: dict[str, float] = {}
         self.stream = Stream(cam.id, cam.sub_url)
+        self.hq: Stream | None = None      # full-res main stream, only while someone watches it
+        self._hq_used = 0.0
+        self._hq_lock = threading.Lock()
+        self.det_size = (0, 0)             # (w, h) of the frames detections refer to
         self.detector = Detector(cfg.detection, cfg.root / "models", backend)
         self.zones = [ZoneCounter(z) for z in cam.zones]
         rec = cfg.recording
@@ -51,6 +55,7 @@ class CameraWorker:
     def stop(self):
         self._stop.set()
         self.stream.stop()
+        self._stop_hq()
         if self.recorder:
             self.recorder.stop()
 
@@ -74,6 +79,9 @@ class CameraWorker:
                 time.sleep(0.05)
                 continue
             last_ts = ts
+            self.det_size = (frame.shape[1], frame.shape[0])
+            if self.hq and time.time() - self._hq_used > 20:
+                self._stop_hq()  # nobody is watching HD any more
             try:
                 dets = self.detector.detect(frame)
                 if self.cam.classes:
@@ -126,29 +134,57 @@ class CameraWorker:
         ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
         return buf.tobytes() if ok else None
 
-    def render(self, boxes: bool = True, zones: bool = True) -> bytes | None:
-        """Latest live frame, optionally with detections and zones drawn on it."""
-        frame, _ = self.stream.latest()
-        if frame is None:
+    def _stop_hq(self):
+        with self._hq_lock:
+            if self.hq:
+                self.hq.stop()
+                self.hq = None
+
+    def _hq_frame(self):
+        """Latest full-res frame, starting the main stream on first use."""
+        self._hq_used = time.time()
+        with self._hq_lock:
+            if self.hq is None:
+                self.hq = Stream(self.cam.id + "-hd", self.cam.main_url).start()
+            frame, ts = self.hq.latest()
+        if frame is None or time.time() - ts > 5:
             return None
+        if frame.shape[1] > 1920:  # cap at 1080p-ish for the browser
+            f = 1920 / frame.shape[1]
+            frame = cv2.resize(frame, (1920, int(frame.shape[0] * f)), interpolation=cv2.INTER_AREA)
+        return frame
+
+    def render(self, boxes: bool = True, zones: bool = True, hq: bool = False) -> bytes | None:
+        """Latest live frame (sub stream, or main stream when hq), with optional overlays."""
+        frame = self._hq_frame() if hq else None
+        quality = 82 if frame is not None else 75
+        if frame is None:
+            frame, _ = self.stream.latest()
+            if frame is None:
+                return None
         img = self._annotate(frame.copy(), self.dets, boxes, zones) if (boxes or zones) else frame
         ok, buf = cv2.imencode(".jpg", img,
-                               [cv2.IMWRITE_JPEG_QUALITY, 75])
+                               [cv2.IMWRITE_JPEG_QUALITY, quality])
         return buf.tobytes() if ok else None
 
     def _annotate(self, img, dets, boxes: bool = True, zones: bool = True):
         if zones:
             for z in self.zones:
                 z.draw(img)
+        dw, dh = self.det_size
+        sx = img.shape[1] / dw if dw else 1.0   # detections were made on the sub stream
+        sy = img.shape[0] / dh if dh else 1.0
+        lw = max(1, round(sx))
         for d in dets if boxes else []:
-            x1, y1, x2, y2 = map(int, d["box"])
+            bx = d["box"]
+            x1, y1, x2, y2 = int(bx[0] * sx), int(bx[1] * sy), int(bx[2] * sx), int(bx[3] * sy)
             if d.get("static"):  # parked / not moving: thin grey box
                 c, label, th = (150, 150, 150), f'{d["cls"]} (still)', 1
             else:
                 c, label, th = COLORS.get(d["cls"], (200, 200, 200)), f'{d["cls"]} {d["conf"]:.2f}', 2
-            cv2.rectangle(img, (x1, y1), (x2, y2), c, th)
-            cv2.putText(img, label, (x1, max(12, y1 - 4)),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.45, c, 1, cv2.LINE_AA)
+            cv2.rectangle(img, (x1, y1), (x2, y2), c, th * lw)
+            cv2.putText(img, label, (x1, max(12 * lw, y1 - 4 * lw)),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.45 * lw, c, lw, cv2.LINE_AA)
         if self.recorder and self.recorder.recording:
             cv2.circle(img, (img.shape[1] - 16, 16), 7, (0, 0, 255), -1)
         return img
