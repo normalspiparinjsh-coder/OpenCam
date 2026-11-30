@@ -13,3 +13,4 @@ events.db
 events.db-*
 tv.db
 tv.db-*
+dist/
